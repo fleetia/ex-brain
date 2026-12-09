@@ -53,6 +53,15 @@ status: active
 - 특정 codebase에 종속된 `20.work` 문서는 [project identity 규칙](references/project-identity.md)을 읽고 canonical `project`를 quoted string으로 추가한다. 여러 project에 공통으로 적용되는 팀 프로세스·일반 지식에는 억지로 추가하지 않는다.
 - 태스크 파일(`00.memory/tasks/`)은 session-end skill의 별도 스키마(`status: todo | in-progress | done | cancelled`)를 따른다. code·config를 다룬 개발 태스크의 source snapshot도 그 skill의 `source-revision`·`working-copy-state`·`## 작업 사본` 규칙을 따른다. `cancelled`는 완료가 아니라 사용자가 중단을 확정한 일이다. 폴더 위치와 status는 일치해야 한다.
 
+## 완료 판정 근거
+
+태스크의 상태를 요약하거나 `done/`·`cancelled/`로 옮길 때 session-start, session-end, weekly-summary, monthly-summary가 모두 이 규칙을 따른다.
+
+- 파일명, 제목, 폴더, frontmatter `status`, 체크박스는 후보를 찾고 상태를 요약하는 단서일 뿐이다. 어느 것도 혼자서 완료나 미수행을 증명하지 않는다.
+- 완료를 판정하거나 기록을 옮기기 전에 본문의 최신 결정, `## 검증`의 실행 결과, 사용자의 완료·수용 발언, 연결된 후속 기록을 읽는다. 원래 세션을 볼 수 없다는 사실은 작업이 없었다는 증거가 아니다.
+- 근거의 범위를 넓히거나 줄이지 않는다. 사용자가 알고 받아들인 생략은 요구사항을 닫지만 검증 통과로 바꿔 적지 않는다. 나중에 생긴 조건은 별도 후속 작업이며 이미 끝난 조건을 다시 열지 않는다.
+- 판정이 바뀌면 요약, `status`, 폴더, 그 파일을 가리키는 링크를 함께 고친다. 배치를 정하려고 test를 새로 실행하지 않는다. 근거가 부족하면 해당 조건만 미확인으로 남긴다.
+
 ## Link Convention
 
 - 문서 간 링크는 **vault 루트 기준 상대경로**로 쓴다: `](20.work/프로젝트-결정기록.md)`. 파일 위치 기준 `../` 경로를 쓰지 않는다.
