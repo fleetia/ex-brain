@@ -5,7 +5,7 @@ description: 세션 시작 시 이전 세션의 컨텍스트를 복원한다. �
 
 # Session Start
 
-지식 vault(`~/KnowledgeBase`)의 태스크 기록에서 이전 세션의 컨텍스트를 복원한다.
+지식 vault(`~/KnowledgeBase`. 이 폴더가 없으면 [vault 위치](../kb-routing/SKILL.md#vault-위치) 규칙으로 찾는다)의 태스크 기록에서 이전 세션의 컨텍스트를 복원한다.
 
 상위 지침이 언어를 정하지 않은 경우 사용자에게 보이는 질문·요약·상태 label은 사용자가 지정한 언어를 우선하고, 없으면 최근의 의미 있는 사용자 발화 언어를 따른다. 발화가 짧거나 혼합되어 모호하면 이미 형성된 대화 언어를 유지하며, code·command·path·identifier는 번역하지 않는다. 아래 출력 형식의 한국어 문구는 고정 문자열이 아니라 의미 예시이므로 선택한 응답 언어로 표현한다. 다만 vault frontmatter key와 `## 작업 내용`, `## 검증`, `## 작업 사본`, `## 미완료`, `## 과정 노트` 같은 canonical schema heading은 번역하지 않는다.
 
@@ -13,6 +13,7 @@ description: 세션 시작 시 이전 세션의 컨텍스트를 복원한다. �
 
 ### 1. 진행 중 태스크 확인
 
+- 현재 폴더가 code repository가 아니고(생활 일) 사용자가 파일명을 지정하지 않았으면, 아래 project 일치 규칙 대신 `in-progress/`에서 `project`가 없는 태스크를 `title`로 보여 준다. 1개면 그 작업을 이어갈지 묻고, 여러 개면 고르게 한다. `project`가 있는 개발 태스크는 개수만 알린다.
 - 현재 폴더가 개발 project라면 [project identity 규칙](../kb-routing/references/project-identity.md)으로 canonical project key를 먼저 확인한다.
 - 사용자가 태스크 파일명을 지정했으면 `00.memory/tasks/{in-progress,todo,done,cancelled}/` 전체에서 정확한 파일명을 찾는다. 상태가 바뀌어 이동한 기록도 놓치지 않는다. 현재 project와 파일의 `project`가 다르거나 비어 있으면 그 차이를 먼저 알린다. 이 상태에서는 read-only 요약만 할 수 있고, code 작업·상태 이동은 하지 않는다.
 - 지정하지 않았으면 `00.memory/tasks/in-progress/`에서 exact current `project` 값을 가진 frontmatter만 먼저 찾는다. unrelated task filename·title·본문을 출력하거나 context에 모으지 않는다:

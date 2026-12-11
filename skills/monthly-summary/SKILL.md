@@ -5,7 +5,7 @@ description: 월간 작업 요약 생성. 사용자가 "/monthly-summary", "월�
 
 # 월간 작업 요약
 
-지식 vault(`~/KnowledgeBase`)의 주간 요약과 태스크 기록을 모아 한 달 요약을 만든다. **사용자가 직접 요청할 때만 실행한다.**
+지식 vault(`~/KnowledgeBase`. 이 폴더가 없으면 [vault 위치](../kb-routing/SKILL.md#vault-위치) 규칙으로 찾는다)의 주간 요약과 태스크 기록을 모아 한 달 요약을 만든다. **사용자가 직접 요청할 때만 실행한다.**
 
 ## 실행 단계
 

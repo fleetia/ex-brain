@@ -18,6 +18,21 @@ Claude Code나 Codex로 앱과 웹사이트를 만들고 고치는 일을 여러
 
 처음 설치하거나 사용하는 사람은 [앱 사용자 안내](readmes/README-app.md)를 먼저 읽으세요. 터미널에서 직접 설치하려면 [CLI 사용자 안내](readmes/README-cli.md)를 참고하세요.
 
+## Claude 앱에서 설치하기 (터미널 없이, 자동 업데이트)
+
+개발을 하지 않아도 이사 준비, 여행 계획, 연말정산 자료 정리처럼 여러 번에 걸쳐 하는 일을 기록하고 이어갈 수 있습니다. Claude 앱의 plugin으로 설치하면 setup 스크립트 없이 쓰고, 새 버전도 자동으로 받습니다.
+
+1. Claude 앱(웹 또는 데스크톱)에서 **Customize > Plugins**를 엽니다.
+2. **Add > Add marketplace**를 누르고 `fleetia/ex-brain`을 입력합니다.
+3. **ex-brain 기록 킷**을 추가합니다. 앱이나 웹사이트도 만든다면 **ex-brain 개발 도우미**도 추가합니다.
+4. 추가한 marketplace에서 **Sync automatically**를 켭니다. 새 버전이 나오면 자동으로 반영됩니다.
+
+기록은 파일로 남기 때문에 **Claude 데스크톱 앱의 Cowork**에서 기록용 폴더를 골라 쓰세요. 처음 "정리해줘"라고 하면 그 폴더에 기록 구조를 만들지 묻습니다. 일반 채팅에서도 스킬은 동작하지만, 대화가 끝나면 사라지는 공간이라 기록을 파일로 저장하지 않고 화면에 보여만 줍니다.
+
+Claude Code에서는 `/plugin install ex-brain --marketplace fleetia/ex-brain`으로 설치하고, `/plugin`의 **Marketplaces**에서 `fleetia-ex-brain`의 auto-update를 켭니다.
+
+plugin 설치에는 세션 시작 시 진행 중 기록 개수 안내와 민감정보 사전 검사(hook)가 들어 있지 않습니다. 이 두 가지가 필요하면 아래 setup 스크립트로 설치합니다.
+
 ## ai-session-kit 원본 저장소
 
 AI 개발·세션 기록 킷의 **단일 원본**입니다. 이 폴더를 직접 배포하지 말고, build.sh로 만든 산출물을 배포합니다.
@@ -31,6 +46,8 @@ AI 개발·세션 기록 킷의 **단일 원본**입니다. 이 폴더를 직접
 - `tests/` — vault 규칙과 실제 release artifact 검증
 
 ## 배포 절차 (CI 자동)
+
+Claude 앱·Claude Code plugin 사용자는 `.claude-plugin/marketplace.json`의 `version`이 바뀔 때만 새 버전을 받는다. 릴리스 준비 PR을 만들 때 CI가 `npm run version-packages`로 `package.json` 버전을 이 파일에 복사하고, `tests/check-release.sh`가 두 값이 같은지 검사한다.
 
 버전 관리는 [changesets](https://github.com/changesets/changesets), 릴리스는 GitHub Actions가 담당한다.
 

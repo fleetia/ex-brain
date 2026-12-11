@@ -1,0 +1,46 @@
+{
+  "name": "fleetia-ex-brain",
+  "description": "여러 대화에 걸친 일을 기록하고 다음 대화에서 이어가는 ex-brain 킷",
+  "owner": {
+    "name": "fleetia",
+    "url": "https://github.com/fleetia/ex-brain"
+  },
+  "plugins": [
+    {
+      "name": "ex-brain",
+      "displayName": "ex-brain 기록 킷",
+      "description": "일상과 업무 공용. \"정리해줘\"로 기록하고 \"이어서 하자\"로 이어가며, 지난 기록 검색·주간/월간 요약·한국어 글 다듬기를 포함합니다.",
+      "version": "0.3.0",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/session-start",
+        "./skills/session-end",
+        "./skills/kb-lookup",
+        "./skills/kb-routing",
+        "./skills/weekly-summary",
+        "./skills/monthly-summary",
+        "./skills/humanize-ko",
+        "./skills/cognitive-rhythm-writing",
+        "./skills/task-doc-writing"
+      ]
+    },
+    {
+      "name": "ex-brain-dev",
+      "displayName": "ex-brain 개발 도우미",
+      "description": "앱·웹사이트를 만들고 고칠 때 쓰는 개발 전용 추가 스킬. ex-brain 기록 킷과 함께 설치됩니다.",
+      "version": "0.3.0",
+      "source": "./",
+      "strict": false,
+      "dependencies": [
+        "ex-brain"
+      ],
+      "skills": [
+        "./skills/guided-development",
+        "./skills/guided-debugging",
+        "./skills/project-run-and-preview",
+        "./skills/change-verification"
+      ]
+    }
+  ]
+}

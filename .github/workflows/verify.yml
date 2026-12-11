@@ -68,7 +68,7 @@ jobs:
         id: changesets
         uses: changesets/action@v1
         with:
-          version: npx changeset version
+          version: npm run version-packages
           commit: 'chore: 버전 릴리스 준비'
           title: 'chore: 버전 릴리스 준비'
         env:
