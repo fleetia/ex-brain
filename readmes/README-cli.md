@@ -51,7 +51,7 @@ AI에게 한 번 질문하고 끝난다면 이 킷은 필요하지 않습니다.
 | 스킬 | `guided-debugging` | 구체적인 오작동을 재현하고 data·control flow에서 root cause 추적 |
 | 스킬 | `project-run-and-preview` | project 고유 command로 local 실행하고 실제 접근·종료 방법 확인 |
 | 스킬 | `change-verification` | 변경 위험에 맞는 evidence를 모아 확인·미확인·전달 상태 구분 |
-| 스킬 | `weekly-summary` / `monthly-summary` | 주간·월간 요약 생성 — **자동으로 돌지 않고, 요청할 때만** |
+| 스킬 | `weekly-summary` / `monthly-summary` | 주간·월간 요약 생성 — 요청할 때, 또는 `--auto-summary`로 켠 경우 자동으로 |
 | 훅 | `session-context.sh` / `.ps1` | 세션이 열릴 때마다 파일명 없이 진행 중 작업·최근 문서 개수와 vault 상태를 자동 주입 |
 | 훅 | `check-pii.sh` / `.ps1` | 지원되는 쓰기 tool input에서 이메일·전화번호·토큰 등 민감정보를 저장 전에 검사 |
 | 스크립트 | `kb_lint.py` | vault 위생 검사 — 깨진 링크, 인덱스 누락, 폴더-상태 불일치 |
@@ -105,7 +105,7 @@ vault 위생은 자동으로 관리됩니다. 세션을 종료할 때마다 lint
 - **새 작업**: 역시 자동입니다. Claude가 착수 전에 과거 기록을 먼저 검색해서, 예전에 내린 결정이나 했던 리서치를 반영합니다
 - **개발 작업**: 원하는 결과를 일상어로 말합니다. 구현을 요청하면 agent가 기존 project를 확인하고 요청 범위의 작은 local 변경과 관련 검증을 진행하며, push·deploy 같은 외부 변경은 별도로 확인합니다
 - **세션 전환 제안**: 여러 phase가 쌓이고 기록과 live code state를 안전하게 넘길 수 있으면 agent가 한 번 정리를 제안합니다. 동의하기 전에는 vault를 쓰지 않습니다
-- **주간·월간 요약**: 필요할 때 "주간 요약 만들어줘" / "월간 요약 만들어줘"라고 요청하면 태스크 기록을 모아 `00.memory/weekly/`, `00.memory/monthly/`에 만들어줍니다. 자동으로 돌지 않으니, 주간 회고나 월간 공유 전에 습관적으로 요청하면 좋습니다
+- **주간·월간 요약**: 필요할 때 "주간 요약 만들어줘" / "월간 요약 만들어줘"라고 요청하면 태스크 기록을 모아 `00.memory/weekly/`, `00.memory/monthly/`에 만들어줍니다. macOS·Linux에서 `bash setup.sh --auto-summary`로 켜면 한 시간마다 지난주·지난달 요약이 있는지 확인하고, 없으면 설치된 `claude` CLI(없으면 `codex`)로 만듭니다(AI 사용량이 듭니다). 실패하면 6시간 간격으로 기간마다 최대 3번 다시 시도하고, 켜는 즉시 첫 확인이 한 번 돕니다. CLI를 찾지 못하거나 스케줄러를 등록하지 못하면 새 세션을 열 때 요약을 만들지 한 번 제안합니다. 끄려면 `--no-auto-summary`로 다시 실행합니다. Windows는 아직 지원하지 않습니다
 
 ## vault 구조
 
@@ -140,7 +140,7 @@ Codex에서는 `/hooks`도 확인하세요. 설치 또는 업데이트로 comman
 vault는 평범한 markdown 폴더라서 지금은 노트북이 고장 나면 같이 사라집니다. 둘 중 하나를 권합니다: ① vault에서 `git init` 후 주기적으로 커밋하고 private repo에 올리기. ② 내 계정의 비공개 Dropbox, OneDrive, iCloud Drive 폴더 안에 vault를 만들기. AGENTS.md와 CLAUDE.md는 agent 지침이므로, 모르는 사람이 쓸 수 있는 공유 폴더나 public 저장소에는 두지 않습니다. 경로에 공백이 있어도 quote로 감싸면 됩니다. 동기화 전에 여러 컴퓨터에서 같은 파일을 동시에 수정하는 것은 피하세요.
 
 **Q. 지우고 싶어요.**
-macOS·Linux·WSL에서는 `bash uninstall.sh`, native Windows에서는 `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1`을 실행하면 스킬 연결과 훅 등록이 제거됩니다. vault는 그대로 남으니, 더 이상 필요 없으면 폴더째 지우면 됩니다.
+macOS·Linux·WSL에서는 `bash uninstall.sh`, native Windows에서는 `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1`을 실행하면 스킬 연결, 훅 등록, 자동 요약 예약이 제거됩니다. vault는 그대로 남으니, 더 이상 필요 없으면 폴더째 지우면 됩니다.
 
 **Q. lint가 뭘 하나요? 꼭 필요한가요?**
 문서가 쌓이면 링크가 깨지거나 인덱스에서 빠진 문서가 생기는데, 그걸 AI가 검색할 때 놓치지 않도록 세션 종료 시마다 자동 점검합니다. Python 3가 필요하지만, 없어도 기록·복원 기능은 정상 동작합니다.

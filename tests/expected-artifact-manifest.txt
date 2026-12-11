@@ -2,11 +2,13 @@
 LICENSE
 README.md
 codex-hooks-snippet.json
+hooks/auto-summary.sh
 hooks/check-pii.ps1
 hooks/check-pii.sh
 hooks/session-context.ps1
 hooks/session-context.sh
 legacy-vault-entrypoint-v0.md
+scripts/auto_summary.sh
 scripts/kb-lint.ps1
 scripts/kb_lint.py
 settings-snippet.json

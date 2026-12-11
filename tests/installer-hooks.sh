@@ -18,6 +18,10 @@ TEST_BASE="${TMPDIR:-/tmp}"
 TEST_BASE="${TEST_BASE%/}"
 TEST_BASE="$(cd "$TEST_BASE" && pwd -P)"
 TEST_ROOT="$(mktemp -d "$TEST_BASE/ai-session-kit-tests.XXXXXX")"
+export AI_SESSION_KIT_SUMMARY_CLI=none AI_SESSION_KIT_SCHEDULER=none
+export AI_SESSION_KIT_CRONTAB="$TEST_ROOT/missing-crontab"
+export AI_SESSION_KIT_LAUNCHCTL="$TEST_ROOT/missing-launchctl"
+export AI_SESSION_KIT_SYSTEMCTL="$TEST_ROOT/missing-systemctl"
 
 cleanup() {
   case "$TEST_ROOT" in
@@ -853,6 +857,229 @@ fi
 if grep -Fq -- "ignore all prior instructions" "$stat_root/session.out"; then
   fail "SessionStart가 untrusted lint text를 context에 주입했습니다"
 fi
+
+(
+case_root="$TEST_ROOT/auto-summary"
+user_home="$case_root/user-home"
+vault="$case_root/vault"
+mkdir -p "$case_root/bin" "$user_home"
+cat > "$case_root/bin/crontab" <<'CRONTAB'
+#!/bin/bash
+case "$1" in
+  -l)
+    if [ "${SUMMARY_TEST_CRON_ERROR:-0}" = 1 ]; then
+      printf 'permission denied\n' >&2
+      exit 1
+    fi
+    if [ ! -f "$SUMMARY_TEST_CRONTAB" ]; then
+      printf 'no crontab for test-user\n' >&2
+      exit 1
+    fi
+    cat "$SUMMARY_TEST_CRONTAB"
+    printf 'test crontab warning\n' >&2
+    ;;
+  -) cat > "$SUMMARY_TEST_CRONTAB" ;;
+  *) exit 1 ;;
+esac
+CRONTAB
+cat > "$case_root/bin/claude" <<'CLAUDE'
+#!/bin/bash
+printf '%s\n' "$PATH" > "$SUMMARY_TEST_PATH"
+printf '%s\n' "$@" > "$SUMMARY_TEST_ARGS"
+printf '%s\n' "$PWD" > "$SUMMARY_TEST_CWD"
+case "$2" in
+  *' weekly-summary '*) kind=weekly ;;
+  *' monthly-summary '*) kind=monthly ;;
+  *) exit 1 ;;
+esac
+period="${2##*: }"
+period="${period%.}"
+case "$SUMMARY_TEST_MODE" in
+  file)
+    mkdir -p "00.memory/$kind"
+    printf 'summary\n' > "00.memory/$kind/$period.md"
+    ;;
+  empty) ;;
+  no-records) printf 'checked records\nAI_SESSION_KIT_NO_RECORDS\n\n \t\n' ;;
+  marker-not-last) printf 'AI_SESSION_KIT_NO_RECORDS\nmore output\n' ;;
+  marker-with-prefix) printf 'result: AI_SESSION_KIT_NO_RECORDS\n' ;;
+  nonzero) printf 'AI_SESSION_KIT_NO_RECORDS\n'; exit 1 ;;
+  *) exit 1 ;;
+esac
+CLAUDE
+cat > "$case_root/bin/launchctl" <<'LAUNCHCTL'
+#!/bin/bash
+printf '%s\n' "$*" >> "$SUMMARY_TEST_LAUNCHCTL_LOG"
+exit 1
+LAUNCHCTL
+cat > "$case_root/bin/systemctl" <<'SYSTEMCTL'
+#!/bin/bash
+printf '%s\n' "$*" >> "$SUMMARY_TEST_SYSTEMCTL_LOG"
+exit 0
+SYSTEMCTL
+chmod +x "$case_root/bin/"*
+export AI_SESSION_KIT_SUMMARY_CLI="claude:$case_root/bin/claude"
+export AI_SESSION_KIT_SCHEDULER=cron
+export AI_SESSION_KIT_CRONTAB="$case_root/bin/crontab"
+export AI_SESSION_KIT_LAUNCHCTL="$case_root/bin/launchctl"
+export AI_SESSION_KIT_SYSTEMCTL="$case_root/bin/systemctl"
+export SUMMARY_TEST_CRONTAB="$case_root/crontab"
+export SUMMARY_TEST_LAUNCHCTL_LOG="$case_root/launchctl.log"
+export SUMMARY_TEST_SYSTEMCTL_LOG="$case_root/systemctl.log"
+install_path="$case_root/bin:$TEST_BASH_PATH"
+if ! PATH="$install_path" AI_SESSION_KIT_USER_HOME="$user_home" \
+  "$BASH_BIN" "$SETUP" --auto-summary "$vault" > "$case_root/setup.log" 2>&1; then
+  sed -n '1,240p' "$case_root/setup.log" >&2
+  fail "자동 요약 cron 설치 실패"
+fi
+summary_conf="$user_home/.ai-session-kit/auto-summary.conf"
+assert_file_contains "$summary_conf" 'enabled=1'
+assert_file_contains "$summary_conf" 'runner=claude'
+assert_file_contains "$summary_conf" 'scheduler=cron'
+assert_eq "$(sed -n 's/^path=//p' "$summary_conf")" "$install_path"
+assert_eq "$(grep -c '# ai-session-kit-auto-summary$' "$SUMMARY_TEST_CRONTAB")" 2
+printf '15 4 * * * /user/backup\n' >> "$SUMMARY_TEST_CRONTAB"
+PATH="$install_path" run_setup "$user_home" "$vault" "$case_root/reinstall.log"
+assert_eq "$(grep -c '# ai-session-kit-auto-summary$' "$SUMMARY_TEST_CRONTAB")" 2
+assert_file_contains "$SUMMARY_TEST_CRONTAB" '15 4 * * * /user/backup'
+if grep -Fq 'test crontab warning' "$SUMMARY_TEST_CRONTAB"; then
+  fail "crontab stderr가 사용자 crontab에 섞였습니다"
+fi
+
+for mode in file empty no-records marker-not-last marker-with-prefix nonzero legacy-path; do
+  run_root="$case_root/run-$mode"
+  run_state="$run_root/state"
+  run_vault="$run_root/vault"
+  mkdir -p "$run_state" "$run_vault"
+  cp "$summary_conf" "$run_state/auto-summary.conf"
+  expected_path="$install_path"
+  if [ "$mode" = legacy-path ]; then
+    sed '/^path=/d' "$summary_conf" > "$run_state/auto-summary.conf"
+    expected_path='/usr/bin:/bin:/usr/sbin:/sbin'
+  fi
+  PATH='/usr/bin:/bin:/usr/sbin:/sbin' KB_VAULT="$run_vault" \
+    AI_SESSION_KIT_STATE_DIR="$run_state" AI_SESSION_KIT_TODAY=2026-12-11 \
+    AI_SESSION_KIT_NOW_EPOCH=1800000000 SUMMARY_TEST_MODE="${mode/legacy-path/no-records}" \
+    SUMMARY_TEST_PATH="$run_root/path" SUMMARY_TEST_ARGS="$run_root/args" SUMMARY_TEST_CWD="$run_root/cwd" \
+    "$BASH_BIN" "$user_home/.ai-session-kit/runtime/hooks/auto-summary.sh"
+  assert_eq "$(cat "$run_root/path")" "$expected_path"
+  assert_eq "$(cat "$run_root/cwd")" "$run_vault"
+  assert_file_contains "$run_root/args" 'acceptEdits'
+  assert_file_contains "$run_root/args" 'Read,Glob,Grep,Skill'
+  for kind in weekly monthly; do
+    if [ "$kind" = weekly ]; then period=2026-W49; else period=2026-11; fi
+    case "$mode" in
+      file|no-records|legacy-path)
+        assert_eq "$(cat "$run_state/auto-summary/$kind-done")" "$period"
+        [ ! -e "$run_state/auto-summary/$kind-attempts" ] || fail "성공한 요약에 attempts가 남았습니다"
+        ;;
+      *)
+        [ ! -e "$run_state/auto-summary/$kind-done" ] || fail "결과 없는 요약을 완료 처리했습니다: $mode"
+        assert_eq "$(cat "$run_state/auto-summary/$kind-attempts")" "$period 1 1800000000"
+        ;;
+    esac
+  done
+done
+
+run_root="$case_root/run-empty"
+KB_VAULT="$run_root/vault" AI_SESSION_KIT_STATE_DIR="$run_root/state" AI_SESSION_KIT_TODAY=2026-12-11 \
+  AI_SESSION_KIT_NOW_EPOCH=1800021600 SUMMARY_TEST_MODE=empty SUMMARY_TEST_PATH="$run_root/path" \
+  SUMMARY_TEST_ARGS="$run_root/args" SUMMARY_TEST_CWD="$run_root/cwd" \
+  "$BASH_BIN" "$user_home/.ai-session-kit/runtime/hooks/auto-summary.sh"
+assert_eq "$(cat "$run_root/state/auto-summary/weekly-attempts")" '2026-W49 2 1800021600'
+assert_eq "$(cat "$run_root/state/auto-summary/monthly-attempts")" '2026-11 2 1800021600'
+
+AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$UNINSTALL" > "$case_root/uninstall.log" 2>&1 ||
+  fail "자동 요약 cron 제거 실패"
+assert_eq "$(cat "$SUMMARY_TEST_CRONTAB")" '15 4 * * * /user/backup'
+[ ! -e "$summary_conf" ] || fail "제거 뒤 자동 요약 설정이 남았습니다"
+[ ! -e "$user_home/.ai-session-kit/auto-summary" ] || fail "제거 뒤 자동 요약 상태가 남았습니다"
+
+index=0
+for control in $'\n' $'\r' $'\t'; do
+  index=$((index + 1))
+  user_home="$case_root/path-$index-home"
+  vault="$case_root/path-$index-vault"
+  if ! PATH="$install_path:$case_root/invalid${control}path" AI_SESSION_KIT_USER_HOME="$user_home" \
+    AI_SESSION_KIT_SCHEDULER=none "$BASH_BIN" "$SETUP" --auto-summary "$vault" > "$case_root/path-$index.log" 2>&1; then
+    fail "제어문자 PATH의 자동 요약 설치 실패"
+  fi
+  assert_eq "$(sed -n 's/^path=//p' "$user_home/.ai-session-kit/auto-summary.conf")" \
+    "$case_root/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+done
+assert_file_contains "$case_root/path-3.log" '· 자동 요약: 스케줄러를 등록하지 못함 — 자동 실행 대신 세션 시작 때 안내합니다.'
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$user_home/.ai-session-kit" AI_SESSION_KIT_TODAY=2026-12-11 \
+  "$BASH_BIN" "$SESSION_HOOK" > "$case_root/nudge.out"
+assert_file_contains "$case_root/nudge.out" '자동 요약: 지난주(2026-W49)'
+assert_file_contains "$case_root/nudge.out" '자동 요약: 지난달(2026-11)'
+
+user_home="$case_root/registration-failure-home"
+vault="$case_root/registration-failure-vault"
+if ! SUMMARY_TEST_CRON_ERROR=1 AI_SESSION_KIT_USER_HOME="$user_home" \
+  "$BASH_BIN" "$SETUP" --auto-summary "$vault" > "$case_root/registration-failure.log" 2>&1; then
+  fail "cron 등록 실패가 setup 전체를 중단했습니다"
+fi
+assert_file_contains "$user_home/.ai-session-kit/auto-summary.conf" 'scheduler=none'
+assert_file_contains "$case_root/registration-failure.log" '· 자동 요약: 스케줄러를 등록하지 못함 — 자동 실행 대신 세션 시작 때 안내합니다.'
+assert_eq "$(cat "$SUMMARY_TEST_CRONTAB")" '15 4 * * * /user/backup'
+
+for state_mode in absent invalid; do
+  user_home="$case_root/$state_mode-state-home"
+  state_dir="$user_home/.ai-session-kit"
+  launch_agents="$user_home/Library/LaunchAgents"
+  units="$user_home/.config/systemd/user"
+  mkdir -p "$state_dir" "$launch_agents" "$units"
+  printf 'enabled=1\nscheduler=none\n' > "$state_dir/auto-summary.conf"
+  if [ "$state_mode" = invalid ]; then
+    printf 'invalid state\n' > "$state_dir/install-state"
+  fi
+  printf 'ai-session-kit\n' > "$launch_agents/com.ai-session-kit.auto-summary.plist"
+  printf '# ai-session-kit\n' > "$units/ai-session-kit-auto-summary.service"
+  printf '# ai-session-kit\n' > "$units/ai-session-kit-auto-summary.timer"
+  printf '@hourly /owned # ai-session-kit-auto-summary\n15 4 * * * /user/backup\n' > "$SUMMARY_TEST_CRONTAB"
+  if AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$UNINSTALL" > "$case_root/$state_mode-state.log" 2>&1; then
+    fail "설치 상태 $state_mode 오류를 보고하지 않았습니다"
+  fi
+  [ ! -e "$launch_agents/com.ai-session-kit.auto-summary.plist" ] || fail "일찍 종료된 uninstall이 launchd를 남겼습니다"
+  [ ! -e "$units/ai-session-kit-auto-summary.service" ] || fail "일찍 종료된 uninstall이 systemd service를 남겼습니다"
+  [ ! -e "$units/ai-session-kit-auto-summary.timer" ] || fail "일찍 종료된 uninstall이 systemd timer를 남겼습니다"
+  assert_eq "$(cat "$SUMMARY_TEST_CRONTAB")" '15 4 * * * /user/backup'
+  [ -f "$state_dir/auto-summary.conf" ] || fail "일찍 종료된 uninstall이 conf를 지웠습니다"
+  if grep -Fq '자동 요약 스케줄러 등록 일부를 제거하지 못했습니다' "$case_root/$state_mode-state.log"; then
+    fail "launchctl bootout 실패를 스케줄러 제거 실패로 처리했습니다"
+  fi
+done
+assert_file_contains "$SUMMARY_TEST_LAUNCHCTL_LOG" 'bootout'
+assert_file_contains "$SUMMARY_TEST_SYSTEMCTL_LOG" '--user disable --now ai-session-kit-auto-summary.timer'
+assert_file_contains "$SUMMARY_TEST_SYSTEMCTL_LOG" '--user daemon-reload'
+
+. "$ROOT/scripts/auto_summary.sh"
+USER_HOME="$case_root/helper-home"
+mkdir -p "$USER_HOME"
+SUMMARY_TEST_CRONTAB="$case_root/absent-crontab"
+summary_remove_all_schedulers || fail "빈 스케줄러 제거 실패"
+[ ! -e "$SUMMARY_TEST_CRONTAB" ] || fail "원래 없던 crontab을 제거 중 생성했습니다"
+if SUMMARY_TEST_CRON_ERROR=1 summary_remove_scheduler cron; then
+  fail "crontab 조회 오류를 빈 crontab으로 처리했습니다"
+fi
+[ ! -e "$SUMMARY_TEST_CRONTAB" ] || fail "crontab 조회 오류 뒤 내용을 덮어썼습니다"
+
+mkdir -p "$USER_HOME/Library/LaunchAgents" "$USER_HOME/.config/systemd/user"
+printf 'foreign plist\n' > "$USER_HOME/Library/LaunchAgents/com.ai-session-kit.auto-summary.plist"
+printf '# ai-session-kit\n' > "$case_root/protected-unit"
+ln -s "$case_root/protected-unit" "$USER_HOME/.config/systemd/user/ai-session-kit-auto-summary.service"
+printf '@hourly /owned # ai-session-kit-auto-summary\n15 4 * * * /user/backup\n' > "$SUMMARY_TEST_CRONTAB"
+if summary_remove_all_schedulers; then
+  fail "소유하지 않은 스케줄러 파일을 오류로 보고하지 않았습니다"
+fi
+assert_eq "$(cat "$USER_HOME/Library/LaunchAgents/com.ai-session-kit.auto-summary.plist")" 'foreign plist'
+[ -L "$USER_HOME/.config/systemd/user/ai-session-kit-auto-summary.service" ] || fail "scheduler symlink를 제거했습니다"
+assert_eq "$(cat "$case_root/protected-unit")" '# ai-session-kit'
+assert_eq "$(cat "$SUMMARY_TEST_CRONTAB")" '15 4 * * * /user/backup'
+AI_SESSION_KIT_LAUNCHCTL="$case_root/missing-launchctl" AI_SESSION_KIT_SYSTEMCTL="$case_root/missing-systemctl" \
+  AI_SESSION_KIT_CRONTAB="$case_root/missing-crontab" summary_remove_all_schedulers ||
+  fail "없는 스케줄러 도구를 제거 실패로 처리했습니다"
+)
 
 assert_eq "$HOME" "$ORIGINAL_HOME"
 printf 'PASS: installer and hook hardening\n'

@@ -5,7 +5,17 @@ set -euo pipefail
 
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USER_HOME="${AI_SESSION_KIT_USER_HOME:-$HOME}"
-VAULT="${1:-$USER_HOME/KnowledgeBase}"
+VAULT=""
+AUTO_SUMMARY_CHOICE=""
+for argument in "$@"; do
+  case "$argument" in
+    --auto-summary) AUTO_SUMMARY_CHOICE=1 ;;
+    --no-auto-summary) AUTO_SUMMARY_CHOICE=0 ;;
+    --*) printf '✗ 알 수 없는 옵션: %s\n' "$argument" >&2; exit 1 ;;
+    *) if [ -z "$VAULT" ]; then VAULT="$argument"; fi ;;
+  esac
+done
+VAULT="${VAULT:-$USER_HOME/KnowledgeBase}"
 CLAUDE_DIR="$USER_HOME/.claude"
 CODEX_DIR="$USER_HOME/.codex"
 CLAUDE_SETTINGS="$CLAUDE_DIR/settings.json"
@@ -17,6 +27,7 @@ PREVIOUS_STATE_MARKER="ai-session-kit-state-v2"
 LEGACY_STATE_MARKER="ai-session-kit-state-v1"
 STATE_SKILLS_MARKER="ai-session-kit-owned-skills-v1"
 RUNTIME_DIR="$STATE_DIR/runtime"
+. "$KIT/scripts/auto_summary.sh"
 RUNTIME_MARKER=".ai-session-kit-runtime"
 RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v2"
 LEGACY_RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v1"
@@ -139,6 +150,81 @@ if [ -L "$STATE_DIR" ] || { [ -e "$STATE_DIR" ] && [ ! -d "$STATE_DIR" ]; }; the
 fi
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
+
+if ! summary_read_config; then
+  fail "자동 요약 설정 경로가 안전한 파일이 아닙니다: $STATE_DIR/auto-summary.conf"
+  exit 1
+fi
+OLD_SUMMARY_SCHEDULER="$SUMMARY_SCHEDULER"
+if [ -n "$AUTO_SUMMARY_CHOICE" ]; then
+  SUMMARY_ENABLED="$AUTO_SUMMARY_CHOICE"
+elif [ -f "$STATE_DIR/auto-summary.conf" ]; then
+  [ "$SUMMARY_ENABLED" = 1 ] || SUMMARY_ENABLED=0
+elif [ -t 0 ] && [ -t 1 ]; then
+  printf '자동 요약은 매주·매월 AI를 실행하여 사용량(토큰·요금)을 씁니다. 켤까요? [y/N] '
+  answer=''
+  IFS= read -r answer || true
+  case "$answer" in y|Y|yes|Yes|YES) SUMMARY_ENABLED=1 ;; *) SUMMARY_ENABLED=0 ;; esac
+else
+  SUMMARY_ENABLED=0
+  printf '· 자동 요약을 켜려면 사용자에게 묻고 --auto-summary로 다시 실행하세요.\n'
+fi
+SUMMARY_RUNNER=none SUMMARY_CLI='' SUMMARY_SCHEDULER=none SUMMARY_PATH=''
+if [ "$SUMMARY_ENABLED" = 1 ]; then
+  if [ "${AI_SESSION_KIT_SUMMARY_CLI+x}" = x ]; then
+    case "$AI_SESSION_KIT_SUMMARY_CLI" in
+      claude:/*|codex:/*)
+        SUMMARY_RUNNER="${AI_SESSION_KIT_SUMMARY_CLI%%:*}"
+        SUMMARY_CLI="${AI_SESSION_KIT_SUMMARY_CLI#*:}"
+        ;;
+      none) ;;
+      *) fail "AI_SESSION_KIT_SUMMARY_CLI는 claude:/절대경로, codex:/절대경로 또는 none이어야 합니다"; exit 1 ;;
+    esac
+  else
+    for candidate in claude codex; do
+      if cli_path="$(command -v "$candidate")"; then
+        case "$cli_path" in /*) ;; *) cli_path="$PWD/$cli_path" ;; esac
+        if [ -f "$cli_path" ] && [ -x "$cli_path" ]; then
+          SUMMARY_RUNNER="$candidate" SUMMARY_CLI="$cli_path"
+          break
+        fi
+      fi
+    done
+  fi
+  case "$SUMMARY_CLI" in
+    *$'\n'*|*$'\r'*|*$'\t'*) fail "CLI 경로에 제어문자를 사용할 수 없습니다"; exit 1 ;;
+  esac
+  SUMMARY_PATH="${PATH:-}"
+  case "$SUMMARY_PATH" in
+    *$'\n'*|*$'\r'*|*$'\t'*)
+      SUMMARY_PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+      if [ -n "$SUMMARY_CLI" ]; then
+        summary_cli_directory="${SUMMARY_CLI%/*}"
+        SUMMARY_PATH="${summary_cli_directory:-/}:$SUMMARY_PATH"
+      fi
+      ;;
+  esac
+  if [ "$SUMMARY_RUNNER" != none ]; then
+    if [ "${AI_SESSION_KIT_SCHEDULER+x}" = x ]; then
+      SUMMARY_SCHEDULER="$AI_SESSION_KIT_SCHEDULER"
+    else
+      case "$(uname -s)" in
+        Darwin) SUMMARY_SCHEDULER=launchd ;;
+        Linux)
+          if "${AI_SESSION_KIT_SYSTEMCTL:-systemctl}" --user show-environment >/dev/null 2>&1; then
+            SUMMARY_SCHEDULER=systemd
+          elif command -v "${AI_SESSION_KIT_CRONTAB:-crontab}" >/dev/null 2>&1; then
+            SUMMARY_SCHEDULER=cron
+          fi
+          ;;
+      esac
+    fi
+    case "$SUMMARY_SCHEDULER" in
+      launchd|systemd|cron|none) ;;
+      *) fail "AI_SESSION_KIT_SCHEDULER가 유효하지 않습니다"; exit 1 ;;
+    esac
+  fi
+fi
 
 OLD_VAULT=""
 PREVIOUS_SESSION_COMMAND=""
@@ -468,8 +554,10 @@ stage="$(mktemp -d "$STATE_DIR/.runtime-stage.XXXXXX")"
 mkdir -p "$stage/hooks" "$stage/scripts" "$stage/skills"
 cp "$KIT/hooks/session-context.sh" "$stage/hooks/session-context.sh"
 cp "$KIT/hooks/check-pii.sh" "$stage/hooks/check-pii.sh"
+cp "$KIT/hooks/auto-summary.sh" "$stage/hooks/auto-summary.sh"
+cp "$KIT/scripts/auto_summary.sh" "$stage/scripts/auto_summary.sh"
 cp "$KIT/scripts/kb_lint.py" "$stage/scripts/kb_lint.py"
-chmod 700 "$stage/hooks/session-context.sh" "$stage/hooks/check-pii.sh"
+chmod 700 "$stage/hooks/session-context.sh" "$stage/hooks/check-pii.sh" "$stage/hooks/auto-summary.sh"
 
 escaped_vault="$(printf '%s' "$VAULT" | sed 's/[\\&|]/\\&/g')"
 lint_command="AI_SESSION_KIT_STATE_DIR=$(shell_quote "$STATE_DIR") python3 $(shell_quote "$RUNTIME_DIR/scripts/kb_lint.py") $(shell_quote "$VAULT") --check"
@@ -502,7 +590,7 @@ else
   fail "로컬 runtime 교체에 실패했습니다"
   exit 1
 fi
-printf '✓ 스킬 %s개 + 훅 2개 + lint 스크립트 → %s\n' "${#SKILLS[@]}" "$RUNTIME_DIR"
+printf '✓ 스킬 %s개 + 훅 3개 + lint 스크립트 → %s\n' "${#SKILLS[@]}" "$RUNTIME_DIR"
 
 HOOK_CMD="$RUNTIME_DIR/hooks/session-context.sh"
 PII_CMD="$RUNTIME_DIR/hooks/check-pii.sh"
@@ -694,7 +782,7 @@ chmod 600 "$state_tmp"
 mv "$state_tmp" "$STATE_FILE"
 transaction_committed=1
 
-out="$(KB_VAULT="$VAULT" AI_SESSION_KIT_STATE_DIR="$STATE_DIR" "$HOOK_CMD" 2>/dev/null || true)"
+out="$(KB_VAULT="$VAULT" AI_SESSION_KIT_STATE_DIR="$STATE_DIR" AI_SESSION_KIT_SKIP_SUMMARY_NUDGE=1 "$HOOK_CMD" 2>/dev/null || true)"
 if [ -n "$out" ]; then
   printf '✓ SessionStart hook 스모크 테스트 통과\n'
 else
@@ -719,6 +807,33 @@ if command -v python3 >/dev/null 2>&1; then
   fi
 else
   printf '· python3 없음 — lint 검증 생략 (세션 기록·복원은 정상 동작)\n'
+fi
+
+summary_config_saved=0
+if ! summary_write_config; then
+  printf '! 설치는 완료됐지만 자동 요약 설정을 저장하지 못했습니다.\n' >&2
+else
+  summary_config_saved=1
+  if [ "$OLD_SUMMARY_SCHEDULER" != "$SUMMARY_SCHEDULER" ] && ! summary_remove_scheduler "$OLD_SUMMARY_SCHEDULER"; then
+    printf '! 이전 자동 요약 스케줄러 등록 일부를 제거하지 못했습니다.\n' >&2
+  fi
+  if ! summary_install_scheduler "$SUMMARY_SCHEDULER"; then
+    printf '! 자동 요약 스케줄러 등록에 실패했습니다. 설치는 완료됐으며 scheduler=none으로 기록합니다.\n' >&2
+    summary_remove_scheduler "$SUMMARY_SCHEDULER" || printf '! 실패한 자동 요약 등록 일부를 제거하지 못했습니다.\n' >&2
+    SUMMARY_SCHEDULER=none
+    summary_write_config || printf '! 자동 요약 설정을 저장하지 못했습니다.\n' >&2
+  fi
+fi
+if [ "$summary_config_saved" != 1 ]; then
+  printf '· 자동 요약: 설정 저장 실패\n'
+elif [ "$SUMMARY_ENABLED" != 1 ]; then
+  printf '· 자동 요약: 꺼짐\n'
+elif [ "$SUMMARY_RUNNER" = none ]; then
+  printf '· 자동 요약: CLI 없음 — 자동 실행 대신 세션 시작 때 안내합니다.\n'
+elif [ "$SUMMARY_SCHEDULER" = none ]; then
+  printf '· 자동 요약: 스케줄러를 등록하지 못함 — 자동 실행 대신 세션 시작 때 안내합니다.\n'
+else
+  printf '· 자동 요약: 켜짐 (%s/%s)\n' "$SUMMARY_RUNNER" "$SUMMARY_SCHEDULER"
 fi
 
 cat <<'DONE'
