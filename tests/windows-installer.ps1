@@ -1147,7 +1147,16 @@ exit 0
         }
         [IO.File]::WriteAllText((Join-Path $cli 'VERSION'), "9.8.7`n", $utf8NoBom)
         $archive = Join-Path $updateRoot 'release.zip'
-        Compress-Archive -LiteralPath $cli -DestinationPath $archive
+        Add-Type -AssemblyName System.IO.Compression
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($file in [IO.Directory]::EnumerateFiles($cli, '*', [IO.SearchOption]::AllDirectories)) {
+                $entryName = 'cli/' + $file.Substring($cli.Length + 1).Replace('\', '/')
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file, $entryName)
+            }
+        }
+        finally { $zip.Dispose() }
         $release = @{
             tag_name = 'v9.8.7'
             assets = @(

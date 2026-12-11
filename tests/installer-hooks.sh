@@ -1213,6 +1213,7 @@ user_home="$case_root/user-home"
 vault="$case_root/vault"
 state_dir="$user_home/.ai-session-kit"
 mkdir -p "$case_root"
+if AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$SETUP" --update-check --no-update-check "$vault" > "$case_root/conflicting-options.log" 2>&1; then fail "충돌하는 업데이트 확인 옵션을 허용했습니다"; fi
 run_setup "$user_home" "$vault" "$case_root/setup.log"
 assert_eq "$(cat "$state_dir/runtime/VERSION")" "$(jq -r .version "$ROOT/package.json")"
 assert_file_contains "$state_dir/update-check.conf" 'enabled=1'

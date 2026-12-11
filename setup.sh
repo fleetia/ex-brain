@@ -9,6 +9,10 @@ VAULT=""
 AUTO_SUMMARY_CHOICE=""
 UPDATE_CHECK_CHOICE=""
 for argument in "$@"; do
+  case "$argument:$UPDATE_CHECK_CHOICE" in
+    --update-check:0|--no-update-check:1)
+      printf '✗ --update-check와 --no-update-check를 함께 지정할 수 없습니다.\n' >&2; exit 1 ;;
+  esac
   case "$argument" in
     --update-check) UPDATE_CHECK_CHOICE=1 ;;
     --no-update-check) UPDATE_CHECK_CHOICE=0 ;;
