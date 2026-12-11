@@ -243,6 +243,19 @@ grep -Fq -- 'needs: [release-checks, macos-native, windows-native]' "$workflow"
 grep -Fq -- 'concurrency: ${{ github.workflow }}-${{ github.ref }}' "$workflow"
 grep -Fq -- 'contents: write' "$workflow"
 grep -Fq -- 'pull-requests: write' "$workflow"
+grep -Fq -- 'version: npm run version-packages' "$workflow"
+
+# Claude 앱·Claude Code는 marketplace의 version이 바뀔 때만 plugin 업데이트를 받는다.
+package_version="$(jq -r '.version' package.json)"
+jq -e --arg v "$package_version" '
+  (.plugins | length) > 0 and all(.plugins[]; .version == $v)
+' .claude-plugin/marketplace.json >/dev/null || {
+  echo "✗ .claude-plugin/marketplace.json의 plugin version이 package.json($package_version)과 다릅니다. npm run version-packages로 맞추세요."
+  exit 1
+}
+jq -r '.plugins[].skills[]' .claude-plugin/marketplace.json | while IFS= read -r skill_dir; do
+  test -f "$skill_dir/SKILL.md" || { echo "✗ marketplace가 가리키는 skill이 없습니다: $skill_dir"; exit 1; }
+done
 grep -Fq -- '"commandWindows": "__SESSION_HOOK_WINDOWS_COMMAND__"' codex-hooks-snippet.json
 grep -Fq -- '"commandWindows": "__PII_HOOK_WINDOWS_COMMAND__"' codex-hooks-snippet.json
 

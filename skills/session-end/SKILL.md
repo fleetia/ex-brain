@@ -5,7 +5,7 @@ description: 세션 종료 시 현재 세션의 컨텍스트를 요약하고 미
 
 # Session End
 
-현재 세션의 컨텍스트를 지식 vault(`~/KnowledgeBase`)에 정리하고, 다음 세션이 이어받을 수 있게 저장한다.
+현재 세션의 컨텍스트를 지식 vault(`~/KnowledgeBase`. 이 폴더가 없으면 [vault 위치](../kb-routing/SKILL.md#vault-위치) 규칙으로 찾는다)에 정리하고, 다음 세션이 이어받을 수 있게 저장한다.
 
 상위 지침이 언어를 정하지 않은 경우 사용자에게 보이는 질문·안내·상태 label은 사용자가 지정한 언어를 우선하고, 없으면 최근의 의미 있는 사용자 발화 언어를 따른다. 발화가 짧거나 혼합되어 모호하면 이미 형성된 대화 언어를 유지하며, code·command·path·identifier는 번역하지 않는다. 아래 한국어 안내문은 고정 문구가 아니라 의미 예시이므로 선택한 응답 언어로 표현한다. 다만 새 문서 구조의 frontmatter key와 `## 작업 내용`, `## 검증`, `## 작업 사본`, `## 미완료`, `## 과정 노트` heading은 canonical vault schema이므로 번역하지 않는다.
 
@@ -56,6 +56,7 @@ dirty working tree처럼 현재 checkout에만 변경이 남아 있다면 새 �
 
 ### 2. 태스크 파일 생성 또는 갱신
 
+0. 이사 준비, 여행 계획, 세금 자료 정리처럼 code repository가 없는 생활 일이면 `project`, `source-revision`, `working-copy-state`, `## 작업 사본`을 쓰지 않는다. 같은 일인지는 파일명, `title`, `tags`로 찾는다.
 1. 개발 대상이 있는 세션이면 [project identity 규칙](../kb-routing/references/project-identity.md)을 읽고 canonical project key를 확인한다.
 2. `00.memory/tasks/{done,in-progress,todo,cancelled}/`에서 같은 project와 주제의 기존 파일을 파일명·frontmatter로 찾는다 (`ls` + grep).
 3. 있으면 그 파일을 갱신하고, 없으면 `YYMMDD_{주제-kebab-case}.md`를 새로 만든다.
@@ -118,7 +119,7 @@ work-dates: [YYYY-MM-DD]
 
 먼저 저장한 각 태스크 파일을 다시 읽어 본문의 최신 결정·검증 결과·미완료와 `status`, 실제 폴더가 서로 맞는지 대조한다. 이미 구현한 일을 `## 미완료`에 남기거나 일부만 검증한 것을 전부 미검증으로 적지 않았는지 본다. lint는 형식만 검사하므로 이 대조를 대신하지 않는다. 이번 세션이 쓴 문서의 어긋남만 고친다. 대조가 끝나면 아래 lint를 실행한다.
 
-`__KB_LINT_COMMAND__`를 실행한다. setup.sh 또는 setup.ps1이 이 자리를 local runtime과 vault에 맞는 명령으로 바꾼다.
+`__KB_LINT_COMMAND__`를 실행한다. setup.sh 또는 setup.ps1이 이 자리를 local runtime과 vault에 맞는 명령으로 바꾼다. 앞 문장의 명령이 밑줄 두 개로 시작하는 자리표시자 그대로 남아 있으면(Claude 앱 plugin 설치) 대신 `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/kb_lint.py" "{vault 경로}" --check`를 실행한다.
 
 - 이번 세션이 만든 깨진 링크, INDEX 누락, 폴더-status 불일치는 즉시 수정하고 다시 검사한다.
 - 세션과 무관한 기존 문제는 수정하지 않고 태스크 파일의 `## 미완료`에 남긴다.
