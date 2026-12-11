@@ -16,6 +16,7 @@ $Skills = @(
   'session-end',
   'kb-lookup',
   'kb-routing',
+  'guided-work',
   'guided-development',
   'guided-debugging',
   'project-run-and-preview',
@@ -774,6 +775,24 @@ try {
   }
   Write-Host "✓ installer 소유 local runtime 제거: $runtimeDirectory"
   $operationCompleted = $true
+  foreach ($updateName in @('update-check.conf', 'update-check', 'updates')) {
+    $updatePath = Join-Path $stateDirectory $updateName
+    try {
+      $updateItem = Get-PathItem $updatePath
+      if ($null -eq $updateItem) { continue }
+      if (Test-ReparsePoint $updateItem) { throw 'reparse point' }
+      if ($updateName -eq 'update-check.conf') {
+        if ($updateItem.PSIsContainer) { throw 'directory' }
+        Remove-Item -LiteralPath $updatePath -Force
+      }
+      else {
+        if (-not $updateItem.PSIsContainer) { throw 'file' }
+        [void](Get-DirectoryFingerprint $updatePath)
+        Remove-Item -LiteralPath $updatePath -Recurse -Force
+      }
+    }
+    catch { Write-Warning "업데이트 상태 경로를 안전하게 제거하지 못해 보존했습니다: $updatePath" }
+  }
   Write-Host ''
   Write-Host '제거 완료. vault(지식 폴더)는 그대로 남아 있습니다.'
 }

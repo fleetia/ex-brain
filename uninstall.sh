@@ -3,6 +3,9 @@
 
 set -euo pipefail
 
+case "${BASH_SOURCE[0]}" in */*) KIT_SCRIPT_DIR="${BASH_SOURCE[0]%/*}" ;; *) KIT_SCRIPT_DIR=. ;; esac
+. "$KIT_SCRIPT_DIR/scripts/auto_summary.sh"
+
 USER_HOME="${AI_SESSION_KIT_USER_HOME:-$HOME}"
 CLAUDE_DIR="$USER_HOME/.claude"
 CLAUDE_SETTINGS="$CLAUDE_DIR/settings.json"
@@ -19,7 +22,7 @@ RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v2"
 LEGACY_RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v1"
 SESSION_HOOK_MARKER="AI_SESSION_KIT_HOOK=session-context"
 PII_HOOK_MARKER="AI_SESSION_KIT_HOOK=check-pii"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 LEGACY_STATE_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 SKILL_ROOTS=("$CLAUDE_DIR/skills" "$USER_HOME/.agents/skills")
 ts="$(date +%Y%m%d%H%M%S)"
@@ -57,6 +60,11 @@ case "$USER_HOME" in
   /*) ;;
   *) fail "AI_SESSION_KIT_USER_HOME은 절대경로여야 합니다"; exit 1 ;;
 esac
+
+if ! summary_safe_directory "$STATE_DIR"; then
+  fail "로컬 설치 상태 경로가 안전한 폴더가 아닙니다: $STATE_DIR"
+  exit 1
+fi
 case "$USER_HOME" in
   *$'\n'*|*$'\r'*|*$'\t'*|*'`'*) fail "AI_SESSION_KIT_USER_HOME에 제어문자나 backtick을 사용할 수 없습니다"; exit 1 ;;
 esac
@@ -67,6 +75,7 @@ INSTALLED_PII_COMMAND=""
 OWNED_SKILLS=()
 EXPECTED_RUNTIME_MARKER_CONTENT=""
 has_valid_state=0
+state_unsupported=0
 if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
   if [ -f "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then
     state_lines=()
@@ -122,6 +131,7 @@ if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
       EXPECTED_RUNTIME_MARKER_CONTENT="$LEGACY_RUNTIME_MARKER_CONTENT"
     else
       has_valid_state=0
+      case "$state_marker" in ai-session-kit-state-v[0-9]*) state_unsupported=1 ;; esac
       printf '✗ 이 제거 스크립트가 지원하지 않는 설치 상태 버전입니다. 설치에 사용한 버전의 uninstall.sh를 실행하세요: %s\n' "$STATE_FILE" >&2
     fi
   fi
@@ -132,6 +142,12 @@ if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
 else
   printf '✗ 설치 상태 파일이 없어 installer 소유 symlink를 식별할 수 없습니다. setup.sh를 다시 실행한 뒤 제거하세요.\n' >&2
   result=1
+fi
+
+# 설치 상태를 확인할 수 없으면 지난 제거가 중간에 끝나 스케줄러만 남았을 수 있다.
+# 정상 설치는 제거 전 점검을 모두 통과한 뒤에 스케줄러를 지운다. 더 새 버전이 설치한 상태는 그 버전의 uninstall에 맡긴다.
+if [ "$has_valid_state" -ne 1 ] && [ "$state_unsupported" -ne 1 ]; then
+  summary_remove_all_schedulers || printf '! 자동 요약 스케줄러 등록 일부를 제거하지 못했습니다.\n' >&2
 fi
 
 validate_hook_config() {
@@ -451,6 +467,8 @@ if [ -d "$RUNTIME_DIR" ]; then
   fi
 fi
 
+summary_remove_all_schedulers || printf '! 자동 요약 스케줄러 등록 일부를 제거하지 못했습니다.\n' >&2
+
 removed=0
 skill_remove_failed=0
 snapshot_index=0
@@ -524,6 +542,30 @@ if ! discard_runtime_restore; then
   exit 1
 fi
 printf '✓ installer 소유 local runtime 제거: %s\n' "$RUNTIME_DIR"
+
+if summary_read_config; then
+  rm -f -- "$STATE_DIR/auto-summary.conf" || printf '! 자동 요약 설정을 제거하지 못했습니다.\n' >&2
+else
+  printf '! 안전하지 않은 자동 요약 설정을 보존했습니다.\n' >&2
+fi
+if summary_safe_directory "$STATE_DIR/auto-summary"; then
+  rm -rf -- "$STATE_DIR/auto-summary" || printf '! 자동 요약 상태를 제거하지 못했습니다.\n' >&2
+else
+  printf '! 안전하지 않은 자동 요약 상태 경로를 보존했습니다.\n' >&2
+fi
+
+if summary_safe_file "$STATE_DIR/update-check.conf"; then
+  rm -f -- "$STATE_DIR/update-check.conf" || printf '! 업데이트 확인 설정을 제거하지 못했습니다.\n' >&2
+else
+  printf '! 안전하지 않은 업데이트 확인 설정을 보존했습니다.\n' >&2
+fi
+for update_directory in "$STATE_DIR/update-check" "$STATE_DIR/updates"; do
+  if summary_safe_directory "$update_directory"; then
+    rm -rf -- "$update_directory" || printf '! 업데이트 상태를 제거하지 못했습니다.\n' >&2
+  else
+    printf '! 안전하지 않은 업데이트 상태 경로를 보존했습니다.\n' >&2
+  fi
+done
 
 printf '\n제거 완료. vault(지식 폴더)는 그대로 남아 있습니다.\n'
 exit 0

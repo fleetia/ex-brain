@@ -13,13 +13,13 @@ description: 세션 시작 시 이전 세션의 컨텍스트를 복원한다. �
 
 ### 1. 진행 중 태스크 확인
 
-- 현재 폴더가 code repository가 아니고(생활 일) 사용자가 파일명을 지정하지 않았으면, 아래 project 일치 규칙 대신 `in-progress/`에서 `project`가 없는 태스크를 `title`로 보여 준다. 1개면 그 작업을 이어갈지 묻고, 여러 개면 고르게 한다. `project`가 있는 개발 태스크는 개수만 알린다.
+- 현재 폴더가 code repository가 아니고(생활 일·업무 일) 사용자가 파일명을 지정하지 않았으면, 아래 project 일치 규칙 대신 `in-progress/`에서 `project`가 없는 태스크를 `title`로 보여 준다. 1개면 그 작업을 이어갈지 묻고, 여러 개면 고르게 한다. `todo/`에 `project`가 없는 태스크(회의에서 나온 할 일 등)가 있으면 `in-progress/`가 비어 있어도 제목과 기한을 함께 보여 준다. 사용자가 고르면 `status: in-progress`로 바꾸고 오늘 날짜를 `work-dates`에 넣은 뒤 `in-progress/`로 옮겨 시작한다. `project`가 있는 개발 태스크는 개수만 알린다.
 - 현재 폴더가 개발 project라면 [project identity 규칙](../kb-routing/references/project-identity.md)으로 canonical project key를 먼저 확인한다.
 - 사용자가 태스크 파일명을 지정했으면 `00.memory/tasks/{in-progress,todo,done,cancelled}/` 전체에서 정확한 파일명을 찾는다. 상태가 바뀌어 이동한 기록도 놓치지 않는다. 현재 project와 파일의 `project`가 다르거나 비어 있으면 그 차이를 먼저 알린다. 이 상태에서는 read-only 요약만 할 수 있고, code 작업·상태 이동은 하지 않는다.
 - 지정하지 않았으면 `00.memory/tasks/in-progress/`에서 exact current `project` 값을 가진 frontmatter만 먼저 찾는다. unrelated task filename·title·본문을 출력하거나 context에 모으지 않는다:
   - 현재 project와 일치하는 태스크가 1개면 사용한다
   - 현재 project와 일치하는 태스크가 여러 개면 목록을 보여주고 어떤 작업을 이어갈지 묻는다
-  - 일치하는 태스크가 없으면 "현재 project의 진행 중 태스크가 없습니다"라고 안내한다. 다른 project나 `project`가 없는 태스크는 개수만 알리고, 사용자가 cross-project 목록을 명시적으로 요청하지 않으면 filename·title을 보여주거나 자동 선택하지 않는다
+  - 일치하는 태스크가 없으면 "현재 project의 진행 중 태스크가 없습니다"라고 안내한다. 다른 project나 `project`가 없는 태스크(`todo/`의 할 일 포함)는 개수만 알리고, 사용자가 cross-project 목록을 명시적으로 요청하지 않으면 filename·title을 보여주거나 자동 선택하지 않는다
   - current project를 확정할 수 없고 유일한 태스크에 `project`가 있으면 key와 함께 보여주고 선택을 확인한다. 유일한 태스크도 projectless라면 기존처럼 사용한다
 - 지정한 태스크가 `done` 또는 `cancelled`면 현재 상태를 먼저 알리고, 다시 열어 진행할지 확인하기 전에는 `in-progress`로 바꾸지 않는다.
 
@@ -62,7 +62,7 @@ description: 세션 시작 시 이전 세션의 컨텍스트를 복원한다. �
 **작업 일자**: {work-dates}
 
 ### 미완료 작업
-{## 미완료 섹션 내용}
+{## 미완료 섹션 내용. `회신 대기:`·`결정 필요:` 항목이 있으면 맨 앞에 둔다}
 
 ### 관련 문서
 {있을 때만}
@@ -85,7 +85,7 @@ description: 세션 시작 시 이전 세션의 컨텍스트를 복원한다. �
 
 | 상황 | 처리 |
 |---|---|
-| in-progress 태스크 없음 | 안내 후 최근 done/cancelled 기록을 상태와 함께 참고 표시, 새 작업으로 진행 |
+| in-progress 태스크 없음 | code repository 밖이면 `project` 없는 `todo/` 할 일을 먼저 보여 줌. 그것도 없으면 안내 후 최근 done/cancelled 기록을 상태와 함께 참고 표시, 새 작업으로 진행 |
 | 지정한 파일명이 없음 | 네 status 폴더를 확인한 뒤 in-progress 목록을 보여주고 다시 선택 요청 |
 | 현재 project와 태스크의 `project` 불일치 | read-only 요약만 허용. matching project를 열거나 검증된 key migration을 마치기 전에는 code 작업·상태 이동 금지 |
 | project는 같지만 `HEAD`·working tree 불일치 | 같은 repository와 같은 checkout을 구분해 설명. matching code state를 열기 전에는 code 작업·상태 이동 금지 |

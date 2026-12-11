@@ -20,6 +20,7 @@ $maxScanBytes = 5242880
 $maxJsonBytes = 6291456
 $script:vaultLexicalRoot = ''
 $script:vaultIdentityRoot = ''
+$script:detectedCategories = New-Object 'System.Collections.Generic.List[string]'
 
 function Stop-WithFailure {
     param([string]$Message)
@@ -631,6 +632,30 @@ function Get-SensitiveCategories {
 
     $categories = New-Object 'System.Collections.Generic.List[string]'
     $ignoreCase = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+    $cardPattern = '(?<![0-9xX*])(?:[0-9xX*]{4}[- ]){3}[0-9xX*]{4}(?![0-9xX*])'
+    $phoneContent = [regex]::Replace($Content, $cardPattern, ' ')
+    $hasCard = $false
+    foreach ($match in [regex]::Matches($Content, '(?=(' + $cardPattern + '))')) {
+        $digits = $match.Groups[1].Value -replace '[- ]', ''
+        if ($digits -match '[^0-9]' -or $digits -eq '0000000000000000') {
+            continue
+        }
+        $sum = 0
+        for ($index = 0; $index -lt 16; $index += 1) {
+            $digit = [int]::Parse($digits.Substring($index, 1))
+            if ($index % 2 -eq 0) {
+                $digit *= 2
+                if ($digit -gt 9) {
+                    $digit -= 9
+                }
+            }
+            $sum += $digit
+        }
+        if ($sum % 10 -eq 0) {
+            $hasCard = $true
+            break
+        }
+    }
 
     foreach ($match in [regex]::Matches($Content, '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}', $ignoreCase)) {
         $value = $match.Value
@@ -641,7 +666,7 @@ function Get-SensitiveCategories {
         break
     }
 
-    foreach ($match in [regex]::Matches($Content, '[0-9xX]{2,4}-[0-9xX]{3,4}-[0-9xX]{4}')) {
+    foreach ($match in [regex]::Matches($phoneContent, '[0-9xX]{2,4}-[0-9xX]{3,4}-[0-9xX]{4}')) {
         $value = $match.Value
         if ($value -match '^(010-0000-0000|[xX]{2,4}-[xX]{3,4}-[xX]{4}|02-1234-5678)$') {
             continue
@@ -692,6 +717,12 @@ function Get-SensitiveCategories {
         [void]$categories.Add('IP')
         break
     }
+    if ([regex]::IsMatch($Content, '(?<![0-9])[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])-[1-8][0-9]{6}(?![0-9xX*])')) {
+        [void]$categories.Add('RRN')
+    }
+    if ($hasCard) {
+        [void]$categories.Add('CARD')
+    }
     return $categories.ToArray()
 }
 
@@ -719,9 +750,26 @@ function Invoke-ScanContent {
         Stop-WithFailure -Message 'PII guard blocked content larger than 5 MiB.'
     }
     $categories = @(Get-SensitiveCategories -Content $Content)
-    if ($categories.Count -gt 0) {
-        Write-DenyAndExit -Categories $categories
+    foreach ($category in $categories) {
+        if (-not $script:detectedCategories.Contains($category)) {
+            [void]$script:detectedCategories.Add($category)
+        }
     }
+}
+
+function Write-WarningResult {
+    param([string[]]$Categories)
+
+    $categoryText = $Categories -join ', '
+    $output = [ordered]@{
+        systemMessage = "기록에 민감정보 후보($categoryText)가 있습니다. 값은 출력하지 않았습니다. 업무에 필요한 연락처면 그대로 두어도 되고, 남에게 보여 줄 기록이면 역할명이나 예시값으로 바꾸세요."
+        hookSpecificOutput = [ordered]@{
+            hookEventName = 'PreToolUse'
+            additionalContext = "이번 vault 쓰기에 민감정보 후보($categoryText)가 있습니다. 쓰기는 진행됩니다. 이 대화에서 같은 범주를 아직 알리지 않았다면 사용자에게 한 번 알리고, 사용자가 원하면 해당 값을 역할명이나 예시값으로 바꾸세요. 이미 알렸다면 다시 알리지 마세요. 값을 대화에 다시 적지 마세요."
+        }
+    }
+    $json = $output | ConvertTo-Json -Compress -Depth 5
+    [Console]::Out.Write($json)
 }
 
 function Invoke-ScanVaultTargetPath {
@@ -1116,6 +1164,14 @@ try {
         default {
             Stop-WithFailure -Message 'PII guard received an unsupported tool name, so the write was blocked.'
         }
+    }
+    if ($script:detectedCategories.Count -gt 0) {
+        foreach ($category in $script:detectedCategories) {
+            if ($category -in @('SECRET', 'DSN', 'RRN', 'CARD')) {
+                Write-DenyAndExit -Categories $script:detectedCategories.ToArray()
+            }
+        }
+        Write-WarningResult -Categories $script:detectedCategories.ToArray()
     }
     exit 0
 }

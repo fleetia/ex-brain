@@ -241,6 +241,9 @@ classify_vault_target() {
 
 DETECTED_CATEGORIES=""
 add_category() {
+  case ", $DETECTED_CATEGORIES, " in
+    *", $1, "*) return ;;
+  esac
   if [ -z "$DETECTED_CATEGORIES" ]; then
     DETECTED_CATEGORIES="$1"
   else
@@ -249,15 +252,49 @@ add_category() {
 }
 
 detect_sensitive_content() {
-  local content="$1"
-  DETECTED_CATEGORIES=""
+  local content="$1" phone_content candidate digits digit sum index offset has_card=0
+  local card_pattern='([0-9xX*]{4}[- ]){3}[0-9xX*]{4}'
+  local bounded_card_pattern="(^|[^0-9xX*])$card_pattern([^0-9xX*]|$)"
+  local rrn_pattern='(^|[^0-9])[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])-[1-8][0-9]{6}([^0-9xX*]|$)'
+
+  phone_content="$(printf '%s\n' "$content" |
+    sed -E "s/$bounded_card_pattern/\\1 \\3/g; s/$bounded_card_pattern/\\1 \\3/g")"
+  while IFS= read -r candidate; do
+    candidate="${candidate#[!0-9xX*]}"
+    for ((offset = 0; offset + 19 <= ${#candidate}; offset += 5)); do
+      case "${candidate:$((offset + 19)):1}" in
+        [0-9xX*]) continue ;;
+      esac
+      digits="${candidate:$offset:19}"
+      digits="${digits//[- ]/}"
+      [ "${#digits}" -eq 16 ] || continue
+      case "$digits" in
+        *[!0-9]*|0000000000000000) continue ;;
+      esac
+      sum=0
+      for ((index = 0; index < 16; index += 1)); do
+        digit="${digits:$index:1}"
+        if [ "$((index % 2))" -eq 0 ]; then
+          digit=$((digit * 2))
+          if [ "$digit" -gt 9 ]; then
+            digit=$((digit - 9))
+          fi
+        fi
+        sum=$((sum + digit))
+      done
+      if [ "$((sum % 10))" -eq 0 ]; then
+        has_card=1
+        break 2
+      fi
+    done
+  done < <(printf '%s\n' "$content" | grep -Eo '(^|[^0-9xX*])([0-9xX*]{4}[- ]){3,}[0-9xX*]{4}[0-9xX*]*')
 
   if printf '%s\n' "$content" |
     grep -Eo '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}' |
     grep -viE '(@example\.com$|^test@|^noreply@|placeholder|masked|^user@domain\.)' >/dev/null; then
     add_category EMAIL
   fi
-  if printf '%s\n' "$content" |
+  if printf '%s\n' "$phone_content" |
     grep -Eo '[0-9xX]{2,4}-[0-9xX]{3,4}-[0-9xX]{4}' |
     grep -vE '^(010-0000-0000|[xX]{2,4}-[xX]{3,4}-[xX]{4}|02-1234-5678)$' >/dev/null; then
     add_category PHONE
@@ -279,6 +316,12 @@ detect_sensitive_content() {
     grep -vE '^(127\.0\.0\.1|0\.0\.0\.0|255\.255\.255\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})$' >/dev/null; then
     add_category IP
   fi
+  if [[ "$content" =~ $rrn_pattern ]]; then
+    add_category RRN
+  fi
+  if [ "$has_card" -eq 1 ]; then
+    add_category CARD
+  fi
 }
 
 emit_deny() {
@@ -295,10 +338,19 @@ emit_deny() {
 
 scan_content() {
   detect_sensitive_content "$1"
-  if [ -n "$DETECTED_CATEGORIES" ]; then
-    emit_deny
-    exit 0
-  fi
+}
+
+emit_warning() {
+  local message context
+  message="기록에 민감정보 후보($DETECTED_CATEGORIES)가 있습니다. 값은 출력하지 않았습니다. 업무에 필요한 연락처면 그대로 두어도 되고, 남에게 보여 줄 기록이면 역할명이나 예시값으로 바꾸세요."
+  context="이번 vault 쓰기에 민감정보 후보($DETECTED_CATEGORIES)가 있습니다. 쓰기는 진행됩니다. 이 대화에서 같은 범주를 아직 알리지 않았다면 사용자에게 한 번 알리고, 사용자가 원하면 해당 값을 역할명이나 예시값으로 바꾸세요. 이미 알렸다면 다시 알리지 마세요. 값을 대화에 다시 적지 마세요."
+  jq -n --arg message "$message" --arg context "$context" '{
+    systemMessage: $message,
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      additionalContext: $context
+    }
+  }'
 }
 
 scan_vault_target_path() {
@@ -383,6 +435,9 @@ inspect_patch() {
           '*** Update File: '*) current_path="${line#*** Update File: }"; source_path="$current_path" ;;
           *) current_path=""; source_path="" ;;
         esac
+        if [ -n "$current_path" ]; then
+          inspect_write "$current_path" "" "$cwd"
+        fi
         ;;
       '*** Move to: '*)
         destination="${line#*** Move to: }"
@@ -513,4 +568,10 @@ case "$tool_name" in
     exit 2
     ;;
 esac
+if [ -n "$DETECTED_CATEGORIES" ]; then
+  case ", $DETECTED_CATEGORIES, " in
+    *", SECRET, "*|*", DSN, "*|*", RRN, "*|*", CARD, "*) emit_deny ;;
+    *) emit_warning ;;
+  esac
+fi
 exit 0

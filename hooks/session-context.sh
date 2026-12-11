@@ -110,6 +110,49 @@ code·command·path·identifier·frontmatter·인용문은 원문을 보존할 �
 ${lint_line:-(lint 미실행 — session-end skill 실행 시 갱신)}
 인덱스: 10.notes/INDEX.md · 20.work/INDEX.md · 진입점: CLAUDE.md · AGENTS.md"
 
+summary_nudges() {
+  [ "${AI_SESSION_KIT_SKIP_SUMMARY_NUDGE:-0}" != 1 ] || return 0
+  . "${BASH_SOURCE[0]%/*}/../scripts/auto_summary.sh"
+  summary_read_config || return 0
+  [ "$SUMMARY_ENABLED" = 1 ] &&
+    { [ "$SUMMARY_RUNNER" = none ] || [ "$SUMMARY_SCHEDULER" = none ]; } || return 0
+  summary_periods && summary_prepare_work || return 0
+  local kind period label state_file
+  for kind in weekly monthly; do
+    if [ "$kind" = weekly ]; then
+      period="$SUMMARY_WEEK" label="지난주($SUMMARY_WEEK) 주간"
+    else
+      period="$SUMMARY_MONTH" label="지난달($SUMMARY_MONTH) 월간"
+    fi
+    state_file="$SUMMARY_WORK/nudged-$kind"
+    summary_safe_file "$state_file" || continue
+    [ ! -f "$VAULT/00.memory/$kind/$period.md" ] || continue
+    if [ -f "$state_file" ] && [ "$(cat "$state_file")" = "$period" ]; then
+      continue
+    fi
+    if summary_write_file "$state_file" "$period"; then
+      printf '자동 요약: %s 요약이 아직 없습니다. 이 대화에서 사용자에게 한 번 제안하고, 동의하면 %s-summary skill을 실행하세요.\n' "$label" "$kind"
+    fi
+  done
+}
+
+nudges="$(summary_nudges)"
+if [ -n "$nudges" ]; then
+  context="$context
+
+## 자동 요약
+$nudges"
+fi
+
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/scripts/update_common.sh"
+update_notice="$(update_context 2>/dev/null)"
+if [ -n "$update_notice" ]; then
+  context="$context
+
+## 킷 업데이트
+$update_notice"
+fi
+
 if command -v jq >/dev/null 2>&1; then
   printf '%s' "$context" | jq -Rs '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}'
 else
