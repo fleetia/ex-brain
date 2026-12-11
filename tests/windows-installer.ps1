@@ -1171,11 +1171,11 @@ exit 0
         $existingUpdate = Join-Path $updateState 'updates\v9.8.7'
         [void][IO.Directory]::CreateDirectory($existingUpdate)
         $existingResult = Invoke-ChildPowerShell -ScriptPath $updateScript -Arguments @('-StateDirectory', $updateState)
-        Assert-True ($existingResult.Status -ne 0 -and $existingResult.Stderr.Contains($existingUpdate) -and $existingResult.Stderr.Contains('진행 중인 업데이트가 없다면 이 폴더를 지운 뒤 다시 실행하세요')) '기존 다운로드 폴더 재시도 안내가 없습니다.'
+        Assert-True ($existingResult.Status -ne 0 -and $existingResult.Stderr.Contains($existingUpdate) -and $existingResult.Stderr.Contains('진행 중인 업데이트가 없다면 이 폴더를 지운 뒤 다시 실행하세요')) ('기존 다운로드 폴더 재시도 안내가 없습니다. status=' + $existingResult.Status + ' stderr=' + $existingResult.Stderr + ' stdout=' + $existingResult.Stdout)
         Assert-True ([IO.Directory]::Exists($existingUpdate)) '기존 다운로드 폴더를 지웠습니다.'
         [IO.Directory]::Delete($existingUpdate)
         $badChecksum = Invoke-ChildPowerShell -ScriptPath $updateScript -Arguments @('-StateDirectory', $updateState)
-        Assert-True ($badChecksum.Status -ne 0 -and $badChecksum.Stderr.Contains('체크섬이 일치하지 않습니다')) '잘못된 체크섬을 거부하지 않았습니다.'
+        Assert-True ($badChecksum.Status -ne 0 -and $badChecksum.Stderr.Contains('체크섬이 일치하지 않습니다')) ('잘못된 체크섬을 거부하지 않았습니다. status=' + $badChecksum.Status + ' stderr=' + $badChecksum.Stderr)
         Assert-True ((Get-TreeFingerprint $updateRuntime) -ceq $runtimeBefore) '체크섬 실패가 runtime을 변경했습니다.'
         $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText((Join-Path $updateRoot 'SHA256SUMS'), ($hash + "  ai-session-kit-cli-v9.8.7.zip`n"), $utf8NoBom)
