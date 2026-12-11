@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import os
 import shutil
+import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -148,6 +154,121 @@ class KnowledgeBaseLintTest(unittest.TestCase):
 
         self.assertTrue(any(error.startswith("missing-status:") for error in errors))
         self.assertTrue(any(error.startswith("invalid-status:") for error in errors))
+
+    def test_stale_task_uses_latest_inline_work_date(self) -> None:
+        task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
+        task.write_text(
+            "---\nstatus: in-progress\n"
+            "work-dates: [2026-08-19, 2026-08-27]\n---\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(
+            KB_LINT.check_stale_tasks(self.vault, date(2026, 9, 11)),
+            ["stale: 00.memory/tasks/in-progress/task.md — 마지막 작업일 2026-08-27 (15일 전)"],
+        )
+
+    def test_block_work_dates_use_latest_valid_date(self) -> None:
+        self.assertEqual(
+            KB_LINT.last_work_date(
+                "---\nwork-dates:\n"
+                "  - 2026-08-27\n"
+                "  - 2026-08-19\n"
+                "  - 2026-02-30\n"
+                "  - invalid\n"
+                "start: 2026-09-01\n---\n"
+            ),
+            date(2026, 8, 27),
+        )
+
+    def test_stale_task_requires_at_least_fourteen_days(self) -> None:
+        task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
+        task.write_text(
+            "---\nstatus: in-progress\nwork-dates: [2026-08-27]\n---\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(KB_LINT.check_stale_tasks(self.vault, date(2026, 9, 9)), [])
+        self.assertEqual(
+            KB_LINT.check_stale_tasks(self.vault, date(2026, 9, 10)),
+            ["stale: 00.memory/tasks/in-progress/task.md — 마지막 작업일 2026-08-27 (14일 전)"],
+        )
+
+    def test_unindented_work_dates_override_old_start_without_stale_warning(self) -> None:
+        task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
+        task.write_text(
+            "---\nstatus: in-progress\n"
+            "start: 2026-08-19\n"
+            "work-dates:\n"
+            "- 2026-12-08\n---\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(KB_LINT.check_stale_tasks(self.vault, date(2026, 12, 9)), [])
+
+    def test_main_stale_warning_preserves_exit_code_and_state_summary(self) -> None:
+        task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
+        last_work = date.today() - timedelta(days=14)
+        task.write_text(
+            f"---\nstatus: in-progress\nwork-dates: [{last_work.isoformat()}]\n---\n",
+            encoding="utf-8",
+        )
+        state_dir = Path(self.temporary_directory.name).resolve() / "state"
+        state_dir.mkdir()
+        stdout = io.StringIO()
+
+        with (
+            patch.object(sys, "argv", [str(ROOT / "scripts" / "kb_lint.py"), str(self.vault), "--check"]),
+            patch.dict(os.environ, {"AI_SESSION_KIT_STATE_DIR": str(state_dir)}),
+            contextlib.redirect_stdout(stdout),
+        ):
+            result = KB_LINT.main()
+
+        self.assertEqual(result, 0)
+        summary = (state_dir / "lint-latest.txt").read_text(encoding="utf-8")
+        self.assertEqual(len(summary.splitlines()), 1)
+        self.assertRegex(
+            summary,
+            r"^kb-lint [0-9]{4}-[0-9]{2}-[0-9]{2}: ERR [0-9]+"
+            r"( — 모두 정상| — 상세는 kb_lint\.py 재실행)$",
+        )
+        output_lines = stdout.getvalue().splitlines()
+        self.assertTrue(any(line.startswith("⚠ stale: ") for line in output_lines))
+        self.assertTrue(any(line.startswith("WARN 1 ") for line in output_lines))
+
+    def test_done_tasks_are_not_reported_as_stale(self) -> None:
+        for folder, status in (("done", "done"), ("in-progress", "done")):
+            with self.subTest(folder=folder):
+                task = self.vault / KB_LINT.TASKS_DIR / folder / "task.md"
+                task.write_text(
+                    f"---\nstatus: {status}\nwork-dates: [2026-08-19]\n---\n",
+                    encoding="utf-8",
+                )
+
+                self.assertEqual(KB_LINT.check_stale_tasks(self.vault, date(2026, 9, 11)), [])
+
+    def test_task_without_work_dates_or_start_is_not_reported_as_stale(self) -> None:
+        task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
+        task.write_text(
+            "---\nstatus: in-progress\n---\nwork-dates: [2026-08-19]\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual(KB_LINT.check_stale_tasks(self.vault, date(2026, 9, 11)), [])
+
+    def test_stale_task_falls_back_to_start_without_valid_work_dates(self) -> None:
+        for work_dates in ("", "work-dates: [invalid, 2026-02-30, 20260827]\n"):
+            with self.subTest(work_dates=work_dates):
+                task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
+                task.write_text(
+                    f"---\nstatus: in-progress\n{work_dates}start: 2026-08-27\n---\n",
+                    encoding="utf-8",
+                )
+
+                self.assertEqual(
+                    KB_LINT.check_stale_tasks(self.vault, date(2026, 9, 11)),
+                    ["stale: 00.memory/tasks/in-progress/task.md — 마지막 작업일 2026-08-27 (15일 전)"],
+                )
 
     def test_valid_task_source_snapshots_are_accepted(self) -> None:
         clean = self.vault / "00.memory" / "tasks" / "in-progress" / "clean.md"

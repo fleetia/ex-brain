@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """지식 vault 위생 검사: 깨진 링크, INDEX 누락, 폴더-status 불일치.
+마지막 작업일이 14일 이상 지난 in-progress 태스크는 오류와 별도로 stale 경고.
 
 사용:
     python3 kb_lint.py [vault경로] [--check]
@@ -23,6 +24,7 @@ from urllib.parse import unquote
 WIKI_ZONES = ["10.notes", "20.work"]
 TASKS_DIR = "00.memory/tasks"
 TASK_STATUSES = ["todo", "in-progress", "done", "cancelled"]
+STALE_DAYS = 14
 SKIP_PARTS = {"90.private", "_kit", ".git", ".obsidian", "assets", "node_modules"}
 REQUIRED_FILES = ["CLAUDE.md", "AGENTS.md", "10.notes/INDEX.md", "20.work/INDEX.md"]
 ARCHIVED_HEADING = "## Archived"
@@ -83,6 +85,40 @@ def get_frontmatter_value(text: str, key: str) -> str | None:
     if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
         return value[1:-1]
     return value
+
+
+def last_work_date(text: str) -> date | None:
+    frontmatter = FRONTMATTER_RE.search(text)
+    if not frontmatter:
+        return None
+    match = re.search(
+        r"^work-dates:[ \t]*(\[[^\r\n]*\]|(?:\r?\n[ \t]*-[^\r\n]*)*)",
+        frontmatter.group(1),
+        re.MULTILINE,
+    )
+    work_dates = []
+    if match:
+        value = match.group(1).strip()
+        if value.startswith("["):
+            work_dates = value[1:-1].split(",")
+        else:
+            work_dates = [line.lstrip(" \t-") for line in value.splitlines()]
+
+    for values in (work_dates, [get_frontmatter_value(text, "start") or ""]):
+        dates = []
+        for value in values:
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+                value = value[1:-1]
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                continue
+            try:
+                dates.append(date.fromisoformat(value))
+            except ValueError:
+                continue
+        if dates:
+            return max(dates)
+    return None
 
 
 def without_code(text: str) -> str:
@@ -211,6 +247,22 @@ def check_task_status(vault: Path) -> list[str]:
     return errors
 
 
+def check_stale_tasks(vault: Path, today: date) -> list[str]:
+    warnings = []
+    for path in sorted((vault / TASKS_DIR / "in-progress").glob("*.md")):
+        if get_status(path) != "in-progress":
+            continue
+        last = last_work_date(read(path))
+        if last is None:
+            continue
+        days = (today - last).days
+        if days >= STALE_DAYS:
+            warnings.append(
+                f"stale: {path.relative_to(vault)} — 마지막 작업일 {last.isoformat()} ({days}일 전)"
+            )
+    return warnings
+
+
 def check_task_source_state(vault: Path) -> list[str]:
     errors = []
     for status in TASK_STATUSES:
@@ -312,12 +364,20 @@ def main() -> int:
         + check_wiki_status(vault)
         + check_active_links_to_archived(vault)
     )
+    warnings = check_stale_tasks(vault, date.today())
 
     for e in errors:
         print(f"✗ {e}")
+    for w in warnings:
+        print(f"⚠ {w}")
     summary = f"kb-lint {date.today().isoformat()}: ERR {len(errors)}"
     summary += " — 모두 정상" if not errors else " — 상세는 kb_lint.py 재실행"
     print(summary)
+    if warnings:
+        print(
+            f"WARN {len(warnings)} — 2주 이상 진행 기록이 없는 in-progress 태스크. "
+            "끝났거나 중단한 일인지 사용자에게 확인하고, 확인 없이 옮기지 않는다"
+        )
 
     state_dir_raw = os.environ.get("AI_SESSION_KIT_STATE_DIR")
     if not structure_errors and state_dir_raw:

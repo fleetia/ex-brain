@@ -25,6 +25,7 @@ description: 세션 시작 시 이전 세션의 컨텍스트를 복원한다. �
 ### 2. 태스크 파일 읽기
 
 - 태스크 파일 전체를 읽고 frontmatter(`status`, `project`, `source-revision`, `working-copy-state`, `work-dates`)와 `## 작업 사본`, `## 미완료`, `## 과정 노트`를 파악한다.
+- 남은 일은 `## 미완료`나 체크박스만 옮겨 적지 말고 [완료 판정 근거](../kb-routing/SKILL.md#완료-판정-근거)대로 본문의 최신 결정·검증 결과와 대조해 정리한다. 이미 끝난 일을 다음 작업으로 다시 제시하지 않는다.
 
 ### 3. Live code state 대조
 
