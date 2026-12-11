@@ -363,6 +363,13 @@ $lintLine
 인덱스: 10.notes/INDEX.md · 20.work/INDEX.md · 진입점: CLAUDE.md · AGENTS.md
 "@
 
+    try {
+        . (Join-Path $PSScriptRoot '..\scripts\update_common.ps1')
+        $updateNotice = Get-UpdateContext
+        if (-not [string]::IsNullOrEmpty($updateNotice)) { $context += "`n`n## 킷 업데이트`n$updateNotice" }
+    }
+    catch { }
+
     $output = [ordered]@{
         hookSpecificOutput = [ordered]@{
             hookEventName = 'SessionStart'

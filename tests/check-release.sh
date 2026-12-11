@@ -176,6 +176,8 @@ for variant in cli app; do
     find . -type f -print | sed 's#^\./##' | LC_ALL=C sort
   ) > "$CHECK_TMP/$variant-manifest.txt"
   diff -u tests/expected-artifact-manifest.txt "$CHECK_TMP/$variant-manifest.txt"
+  test "$(cat "$ARTIFACTS/$variant/VERSION")" = "$(jq -r '.version' package.json)"
+  test "$(wc -l < "$ARTIFACTS/$variant/VERSION" | tr -d '[:space:]')" -eq 1
   cmp "readmes/README-$variant.md" "$ARTIFACTS/$variant/README.md"
   cmp "vault-template/90.private/README.md" "$ARTIFACTS/$variant/vault-template/90.private/README.md"
 done
@@ -202,6 +204,7 @@ if ! AI_SESSION_KIT_USER_HOME="$artifact_user_home" \
   echo "✗ 실제 CLI artifact 설치 smoke test가 실패했습니다."
   exit 1
 fi
+cmp "$ARTIFACTS/cli/VERSION" "$artifact_user_home/.ai-session-kit/runtime/VERSION"
 while IFS= read -r -d '' artifact_skill_dir; do
   skill_name="${artifact_skill_dir##*/}"
   for skill_root in "$artifact_user_home/.claude/skills" "$artifact_user_home/.agents/skills"; do
@@ -264,6 +267,9 @@ grep -Fq -- '--json isDraft,targetCommitish,assets' "$workflow"
 grep -Fq -- '.targetCommitish == $tagCommit' "$workflow"
 grep -Fq -- '.name == $cli and .size > 0' "$workflow"
 grep -Fq -- '.name == $app and .size > 0' "$workflow"
+grep -Fq -- 'any(.assets[]; .name == "SHA256SUMS" and .size > 0)' "$workflow"
+grep -Fq -- 'sha256sum "$CLI_ASSET" "$APP_ASSET" > SHA256SUMS' "$workflow"
+grep -Fq -- '"dist/SHA256SUMS"' "$workflow"
 grep -Fq -- 'EXISTING_TAG_COMMIT" != "$GITHUB_SHA"' "$workflow"
 if [ "$(grep -Fc -- 'git rev-parse --verify "refs/tags/$TAG^{commit}"' "$workflow")" -ne 2 ]; then
   echo "✗ release workflow의 tag 존재 확인이 fail-closed 하지 않습니다."
@@ -285,7 +291,8 @@ release_fixture="$(jq -n '{
   targetCommitish: "commit-a",
   assets: [
     {name: "ai-session-kit-cli-v1.0.0.zip", size: 10},
-    {name: "ai-session-kit-app-v1.0.0.zip", size: 20}
+    {name: "ai-session-kit-app-v1.0.0.zip", size: 20},
+    {name: "SHA256SUMS", size: 200}
   ]
 }')"
 printf '%s' "$release_fixture" | jq -e \
@@ -295,7 +302,8 @@ printf '%s' "$release_fixture" | jq -e \
     .isDraft == false and
     .targetCommitish == $tagCommit and
     any(.assets[]; .name == $cli and .size > 0) and
-    any(.assets[]; .name == $app and .size > 0)
+    any(.assets[]; .name == $app and .size > 0) and
+    any(.assets[]; .name == "SHA256SUMS" and .size > 0)
   ' >/dev/null
 
 unexpected_cache="$(

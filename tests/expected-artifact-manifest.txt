@@ -1,6 +1,7 @@
 .ai-session-kit-build
 LICENSE
 README.md
+VERSION
 codex-hooks-snippet.json
 hooks/auto-summary.sh
 hooks/check-pii.ps1
@@ -11,6 +12,10 @@ legacy-vault-entrypoint-v0.md
 scripts/auto_summary.sh
 scripts/kb-lint.ps1
 scripts/kb_lint.py
+scripts/update.ps1
+scripts/update.sh
+scripts/update_common.ps1
+scripts/update_common.sh
 settings-snippet.json
 setup.ps1
 setup.sh
@@ -19,6 +24,7 @@ skills/cognitive-rhythm-writing/SKILL.md
 skills/cognitive-rhythm-writing/references/origin-and-adaptation.md
 skills/guided-debugging/SKILL.md
 skills/guided-development/SKILL.md
+skills/guided-work/SKILL.md
 skills/humanize-ko/LICENSE
 skills/humanize-ko/SKILL.md
 skills/humanize-ko/references/origin-and-limits.md

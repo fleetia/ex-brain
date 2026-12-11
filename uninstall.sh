@@ -22,7 +22,7 @@ RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v2"
 LEGACY_RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v1"
 SESSION_HOOK_MARKER="AI_SESSION_KIT_HOOK=session-context"
 PII_HOOK_MARKER="AI_SESSION_KIT_HOOK=check-pii"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 LEGACY_STATE_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 SKILL_ROOTS=("$CLAUDE_DIR/skills" "$USER_HOME/.agents/skills")
 ts="$(date +%Y%m%d%H%M%S)"
@@ -553,6 +553,19 @@ if summary_safe_directory "$STATE_DIR/auto-summary"; then
 else
   printf '! 안전하지 않은 자동 요약 상태 경로를 보존했습니다.\n' >&2
 fi
+
+if summary_safe_file "$STATE_DIR/update-check.conf"; then
+  rm -f -- "$STATE_DIR/update-check.conf" || printf '! 업데이트 확인 설정을 제거하지 못했습니다.\n' >&2
+else
+  printf '! 안전하지 않은 업데이트 확인 설정을 보존했습니다.\n' >&2
+fi
+for update_directory in "$STATE_DIR/update-check" "$STATE_DIR/updates"; do
+  if summary_safe_directory "$update_directory"; then
+    rm -rf -- "$update_directory" || printf '! 업데이트 상태를 제거하지 못했습니다.\n' >&2
+  else
+    printf '! 안전하지 않은 업데이트 상태 경로를 보존했습니다.\n' >&2
+  fi
+done
 
 printf '\n제거 완료. vault(지식 폴더)는 그대로 남아 있습니다.\n'
 exit 0

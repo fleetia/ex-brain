@@ -101,9 +101,10 @@ jobs:
                 .isDraft == false and
                 .targetCommitish == $tagCommit and
                 any(.assets[]; .name == $cli and .size > 0) and
-                any(.assets[]; .name == $app and .size > 0)
+                any(.assets[]; .name == $app and .size > 0) and
+                any(.assets[]; .name == "SHA256SUMS" and .size > 0)
               ' >/dev/null; then
-              echo "release $TAG가 tag commit과 두 asset을 모두 포함함 — 스킵"
+              echo "release $TAG가 tag commit과 zip·체크섬 asset을 모두 포함함 — 스킵"
               exit 0
             fi
             echo "release $TAG가 draft·commit·asset 검증을 통과하지 못했습니다. 자동으로 덮어쓰지 않습니다."
@@ -119,6 +120,8 @@ jobs:
           bash build.sh dist
           (cd dist && zip -rq "ai-session-kit-cli-$TAG.zip" cli && zip -rq "ai-session-kit-app-$TAG.zip" app)
 
+          (cd dist && sha256sum "$CLI_ASSET" "$APP_ASSET" > SHA256SUMS)
+
           # CHANGELOG.md에서 이번 버전 섹션만 추출해 릴리스 노트로 사용
           awk -v ver="$VERSION" '$0 == "## " ver {flag=1; next} /^## / && flag {exit} flag {print}' CHANGELOG.md > dist/notes.md
           [ -s dist/notes.md ] || echo "릴리스 $TAG" > dist/notes.md
@@ -126,6 +129,7 @@ jobs:
           gh release create "$TAG" \
             "dist/$CLI_ASSET" \
             "dist/$APP_ASSET" \
+            "dist/SHA256SUMS" \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
             --notes-file dist/notes.md

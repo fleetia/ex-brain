@@ -144,6 +144,15 @@ if [ -n "$nudges" ]; then
 $nudges"
 fi
 
+. "${BASH_SOURCE[0]%/*}/../scripts/update_common.sh"
+update_notice="$(update_context 2>/dev/null)"
+if [ -n "$update_notice" ]; then
+  context="$context
+
+## 킷 업데이트
+$update_notice"
+fi
+
 if command -v jq >/dev/null 2>&1; then
   printf '%s' "$context" | jq -Rs '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:.}}'
 else

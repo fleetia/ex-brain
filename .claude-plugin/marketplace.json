@@ -18,6 +18,7 @@
         "./skills/session-end",
         "./skills/kb-lookup",
         "./skills/kb-routing",
+        "./skills/guided-work",
         "./skills/weekly-summary",
         "./skills/monthly-summary",
         "./skills/humanize-ko",

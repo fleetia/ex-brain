@@ -51,12 +51,13 @@ dirty working tree처럼 현재 checkout에만 변경이 남아 있다면 새 �
 - 구현과 검증을 구분한다. 실행한 test·build·lint와 직접 확인한 사용 흐름, 아직 검증하지 못한 항목을 기록한다. local 구현을 배포나 외부 전달 완료로 표현하지 않는다.
 - **과정 노트**를 보존한다: 시도했다가 접은 방향, 번복된 결정, 실패 원인, 최종 결론, 사용자가 직접 고친 부분을 시간순으로 남긴다. 결과만 남기지 말고 "왜 그렇게 됐는지"를 남긴다.
 - 결과물 파일(시안, 문서, 산출물)이 세션 밖에 있으면 경로나 링크를 기록한다.
+- 메일·메시지·문서 공유처럼 밖으로 보내는 일은 초안을 만든 것과 실제로 보낸 것을 구분해 기록한다. 발송 결과를 확인하지 못했으면 보냈다고 적지 않는다.
 - Git repository의 code·config를 다룬 세션이면 read-only command로 full `HEAD`와 working tree가 `clean`인지 `dirty`인지 확인하고, dirty라면 staged·unstaged·untracked changed path를 확인한다. repository script는 실행하지 않는다.
 - absolute checkout path와 diff 내용은 vault에 저장하지 않는다. changed path는 repository-relative로만 기록하고, 이름 자체가 민감하면 원문 대신 영역과 개수만 남긴다. ignored file·submodule·생성물이 다음 작업에 필요하지만 `HEAD`와 status로 확인되지 않으면 `working-copy-state: unknown`으로 기록하고 그 한계도 남긴다.
 
 ### 2. 태스크 파일 생성 또는 갱신
 
-0. 이사 준비, 여행 계획, 세금 자료 정리처럼 code repository가 없는 생활 일이면 `project`, `source-revision`, `working-copy-state`, `## 작업 사본`을 쓰지 않는다. 같은 일인지는 파일명, `title`, `tags`로 찾는다.
+0. 이사 준비, 여행 계획, 세금 자료 정리 같은 생활 일과, 보고서·제안서·메일·회의 준비처럼 code repository가 없는 회사 업무(업무 일)는 `project`, `source-revision`, `working-copy-state`, `## 작업 사본`을 쓰지 않는다. 같은 일인지는 파일명, `title`, `tags`로 찾는다. 업무 일은 `tags`에 `work`를 넣고, `## 미완료`에 회신을 기다리는 일은 `회신 대기:`, 사용자나 다른 사람이 정해야 할 것은 `결정 필요:`로 시작해 적는다. 다룬 업무 파일은 위치를 남기되 vault 밖 파일 내용을 복사하지 않는다.
 1. 개발 대상이 있는 세션이면 [project identity 규칙](../kb-routing/references/project-identity.md)을 읽고 canonical project key를 확인한다.
 2. `00.memory/tasks/{done,in-progress,todo,cancelled}/`에서 같은 project와 주제의 기존 파일을 파일명·frontmatter로 찾는다 (`ls` + grep).
 3. 있으면 그 파일을 갱신하고, 없으면 `YYMMDD_{주제-kebab-case}.md`를 새로 만든다.
@@ -70,7 +71,7 @@ dirty working tree처럼 현재 checkout에만 변경이 남아 있다면 새 �
 ```markdown
 ---
 title: {작업 한 줄 요약}
-status: done | in-progress | cancelled
+status: todo | done | in-progress | cancelled
 project: "{개발 작업일 때 canonical project key}"
 source-revision: "git:{Git full object id; code·config를 다룬 세션에서 HEAD가 있을 때}"
 working-copy-state: clean | uncommitted | unknown
@@ -129,5 +130,5 @@ work-dates: [YYYY-MM-DD]
 ### 5. 완료 보고
 
 - 생성·갱신한 파일 경로와 구현·검증 상태를 구분해 알려준다.
-- 미완료 작업이 있으면 개수와 함께 code state의 인수인계 가능 여부를 알려준다. 같은 상태에 접근할 수 있다고 확인한 경우에만 "다음 세션에서 session-start로 이어서 할 수 있다"고 안내한다.
+- 미완료 작업이 있으면 개수를 알려준다. 개발 작업이면 code state의 인수인계 가능 여부도 함께 알려준다. 같은 상태에 접근할 수 있다고 확인한 경우에만 "다음 세션에서 session-start로 이어서 할 수 있다"고 안내한다.
 - lint에서 고친 것이 있을 때만 한 줄로 덧붙인다.

@@ -12,6 +12,7 @@ $skills = @(
     'session-end',
     'kb-lookup',
     'kb-routing',
+    'guided-work',
     'guided-development',
     'guided-debugging',
     'project-run-and-preview',
@@ -333,6 +334,25 @@ function Assert-DenyResult {
     Assert-True (-not (($Result.Stdout + $Result.Stderr).Contains($SensitiveValue))) ($Message + ' (민감값 노출)')
 }
 
+function Assert-WarningResult {
+    param(
+        [object]$Result,
+        [string]$Categories,
+        [string[]]$SensitiveValues
+    )
+
+    Assert-True ($Result.Status -eq 0) 'PII warning hook status 실패'
+    $parsed = $Result.Stdout | ConvertFrom-Json
+    Assert-True ((($parsed.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'hookSpecificOutput,systemMessage') 'PII warning 최상위 JSON 필드 실패'
+    Assert-True ((($parsed.hookSpecificOutput.PSObject.Properties.Name | Sort-Object) -join ',') -eq 'additionalContext,hookEventName') 'PII warning hook JSON 필드 실패'
+    Assert-True ($parsed.hookSpecificOutput.hookEventName -eq 'PreToolUse') 'PII warning event 실패'
+    Assert-True ($parsed.systemMessage -eq "기록에 민감정보 후보($Categories)가 있습니다. 값은 출력하지 않았습니다. 업무에 필요한 연락처면 그대로 두어도 되고, 남에게 보여 줄 기록이면 역할명이나 예시값으로 바꾸세요.") 'PII warning 사용자 문구 또는 범주 병합 실패'
+    Assert-True ($parsed.hookSpecificOutput.additionalContext -eq "이번 vault 쓰기에 민감정보 후보($Categories)가 있습니다. 쓰기는 진행됩니다. 이 대화에서 같은 범주를 아직 알리지 않았다면 사용자에게 한 번 알리고, 사용자가 원하면 해당 값을 역할명이나 예시값으로 바꾸세요. 이미 알렸다면 다시 알리지 마세요. 값을 대화에 다시 적지 마세요.") 'PII warning AI 문구 또는 범주 병합 실패'
+    foreach ($value in $SensitiveValues) {
+        Assert-True (-not (($Result.Stdout + $Result.Stderr).Contains($value))) 'PII warning 민감값 노출'
+    }
+}
+
 function Assert-FailClosedResult {
     param(
         [object]$Result,
@@ -346,6 +366,8 @@ function Assert-FailClosedResult {
     Assert-True (-not (($Result.Stdout + $Result.Stderr).Contains($SensitiveValue))) ($Message + ' (민감값 노출)')
 }
 
+$originalSkipUpdate = $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK
+$env:AI_SESSION_KIT_SKIP_UPDATE_CHECK = '1'
 $originalOverride = $env:AI_SESSION_KIT_USER_HOME
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('ai-session-kit-windows-' + [guid]::NewGuid().ToString('N'))
 $setupScript = Join-Path $repoRoot 'setup.ps1'
@@ -530,10 +552,98 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
     $writePayload = ConvertTo-CompactJson ([ordered]@{
         tool_name = 'Write'
         cwd = $testRoot
-        tool_input = [ordered]@{ file_path = (Join-Path $noteDirectory 'private.md'); content = $emailValue }
+        tool_input = [ordered]@{ file_path = (Join-Path $noteDirectory 'private.md'); content = ('api_key=' + $secretValue) }
     })
     $writeResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $writePayload
-    Assert-DenyResult -Result $writeResult -SensitiveValue $emailValue -Message 'Windows Write PII deny 실패'
+    Assert-DenyResult -Result $writeResult -SensitiveValue $secretValue -Message 'Windows Write PII deny 실패'
+
+    $emailPayload = ConvertTo-CompactJson ([ordered]@{
+        tool_name = 'Write'
+        cwd = $testRoot
+        tool_input = [ordered]@{ file_path = (Join-Path $noteDirectory 'email.md'); content = $emailValue }
+    })
+    $emailResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $emailPayload
+    Assert-WarningResult -Result $emailResult -Categories 'EMAIL' -SensitiveValues @($emailValue)
+
+    $mixedSecretPayload = ConvertTo-CompactJson ([ordered]@{
+        tool_name = 'Write'
+        cwd = $testRoot
+        tool_input = [ordered]@{ file_path = (Join-Path $noteDirectory 'mixed-secret.md'); content = ($emailValue + ' api_key=' + $secretValue) }
+    })
+    $mixedSecretResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $mixedSecretPayload
+    Assert-DenyResult -Result $mixedSecretResult -SensitiveValue $secretValue -Message 'EMAIL과 SECRET 혼합 deny 실패'
+    Assert-True (($mixedSecretResult.Stdout | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason.Contains('EMAIL, SECRET')) 'mixed deny 전체 범주 누락'
+    Assert-True (-not (($mixedSecretResult.Stdout + $mixedSecretResult.Stderr).Contains($emailValue))) 'mixed deny email 노출'
+
+    $categoryCases = @(
+        @{ Category = 'RRN'; Value = '900101-1234567' }
+        @{ Category = 'RRN'; Value = '900101-8234567' }
+        @{ Category = 'RRN'; Value = '901231-1234567' }
+        @{ Category = 'CARD'; Value = '4111-1111-1111-1111' }
+        @{ Category = 'CARD'; Value = '5555 5555 5555 4444' }
+        @{ Category = 'CARD'; Value = '1234 4111 1111 1111 1111' }
+        @{ Category = 'CARD'; Value = '1234-4111-1111-1111-1111' }
+        @{ Category = 'CARD'; Value = 'xxxx XXXX **** 4111 1111 1111 1111' }
+        @{ Category = 'DSN'; Value = 'postgres://db.corp.invalid/data' }
+        @{ Category = 'PHONE'; Value = '02-9876-5432' }
+        @{ Category = 'IP'; Value = '203.0.113.42' }
+        @{ Category = 'PASS'; Value = '4111-1111-1111-1112 4111 1111 1111 1112' }
+        @{ Category = 'PASS'; Value = '1234 4111 1111 1111 1112' }
+        @{ Category = 'PASS'; Value = '1234-4111-1111-1111-1112' }
+        @{ Category = 'PASS'; Value = '1234 4111 xxxx XXXX 1111' }
+        @{ Category = 'PASS'; Value = '0000-0000-0000-0000 4111-xxxx-XXXX-1111' }
+        @{ Category = 'PASS'; Value = '000000-0000000 900101-xxxxxxx 900101-XXXXXXX 900101-1******' }
+        @{ Category = 'PASS'; Value = '900101-0234567 900101-9234567' }
+        @{ Category = 'PASS'; Value = '901301-1234567 900001-1234567 900100-1234567 900132-1234567' }
+        @{ Category = 'PASS'; Value = 'test@example.com noreply@corp.invalid 010-0000-0000 02-1234-5678 192.168.1.1' }
+    )
+    foreach ($case in $categoryCases) {
+        $categoryPayload = ConvertTo-CompactJson ([ordered]@{
+            tool_name = 'Write'
+            cwd = $testRoot
+            tool_input = [ordered]@{ file_path = (Join-Path $noteDirectory 'category.md'); content = $case.Value }
+        })
+        $categoryResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $categoryPayload
+        if ($case.Category -eq 'PASS') {
+            Assert-True ($categoryResult.Status -eq 0 -and [string]::IsNullOrWhiteSpace($categoryResult.Stdout)) '예시값 또는 Luhn 무효 값에서 출력 발생'
+        }
+        elseif ($case.Category -in @('PHONE', 'IP')) {
+            Assert-WarningResult -Result $categoryResult -Categories $case.Category -SensitiveValues @($case.Value)
+        }
+        else {
+            Assert-DenyResult -Result $categoryResult -SensitiveValue $case.Value -Message ($case.Category + ' deny 실패')
+            Assert-True (($categoryResult.Stdout | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason.Contains('(' + $case.Category + ')')) 'deny 범주 불일치'
+        }
+    }
+
+    $phoneValue = '02-9876-5432'
+    $ipValue = '203.0.113.42'
+    $warningPath = Join-Path $noteDirectory ($emailValue + '.md')
+    $warningPayload = ConvertTo-CompactJson ([ordered]@{
+        tool_name = 'Write'
+        cwd = $testRoot
+        tool_input = [ordered]@{ file_path = $warningPath; content = ($emailValue + ' ' + $phoneValue) }
+    })
+    $warningResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $warningPayload
+    Assert-WarningResult -Result $warningResult -Categories 'EMAIL, PHONE' -SensitiveValues @($emailValue, $phoneValue)
+
+    [System.IO.File]::WriteAllText($warningPath, "contact=$phoneValue`r`naddress=placeholder`r`n", $utf8NoBom)
+    $warningEditPayload = ConvertTo-CompactJson ([ordered]@{
+        tool_name = 'Edit'
+        cwd = $testRoot
+        tool_input = [ordered]@{ file_path = $warningPath; old_string = 'placeholder'; new_string = $ipValue }
+    })
+    $warningEditResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $warningEditPayload
+    Assert-WarningResult -Result $warningEditResult -Categories 'EMAIL, PHONE, IP' -SensitiveValues @($emailValue, $phoneValue, $ipValue)
+
+    $warningPatch = "*** Begin Patch`n*** Add File: $warningPath`n+$phoneValue`n*** Add File: 10.notes/address.md`n+$emailValue $ipValue`n*** End Patch"
+    $warningPatchPayload = ConvertTo-CompactJson ([ordered]@{
+        tool_name = 'apply_patch'
+        cwd = $vaultA
+        tool_input = [ordered]@{ command = $warningPatch }
+    })
+    $warningPatchResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $warningPatchPayload
+    Assert-WarningResult -Result $warningPatchResult -Categories 'EMAIL, PHONE, IP' -SensitiveValues @($emailValue, $phoneValue, $ipValue)
 
     $registeredSafePayload = ConvertTo-CompactJson ([ordered]@{
         tool_name = 'Write'
@@ -562,18 +672,18 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
         $claudeSafeResult = Invoke-PowerShellHookCommand -Command ([string]$claudePiiHandlers[0].command) -InputText $registeredSafePayload
         Assert-True ($claudeSafeResult.Status -eq 0 -and [string]::IsNullOrWhiteSpace($claudeSafeResult.Stdout)) 'Claude registered PII command safe allow 실패'
         $claudeDenyResult = Invoke-PowerShellHookCommand -Command ([string]$claudePiiHandlers[0].command) -InputText $writePayload
-        Assert-DenyResult -Result $claudeDenyResult -SensitiveValue $emailValue -Message 'Claude registered PII command deny 실패'
+        Assert-DenyResult -Result $claudeDenyResult -SensitiveValue $secretValue -Message 'Claude registered PII command deny 실패'
 
         $codexSafeResult = Invoke-WindowsHookCommand -Command ([string]$codexPiiHandlers[0].commandWindows) -InputText $registeredSafePayload
         Assert-True ($codexSafeResult.Status -eq 0 -and [string]::IsNullOrWhiteSpace($codexSafeResult.Stdout)) 'Codex commandWindows PII safe allow 실패'
         $codexDenyResult = Invoke-WindowsHookCommand -Command ([string]$codexPiiHandlers[0].commandWindows) -InputText $writePayload
-        Assert-DenyResult -Result $codexDenyResult -SensitiveValue $emailValue -Message 'Codex commandWindows PII deny 실패'
+        Assert-DenyResult -Result $codexDenyResult -SensitiveValue $secretValue -Message 'Codex commandWindows PII deny 실패'
 
         $maliciousWorkingDirectory = Join-Path $testRoot 'malicious-command-cwd'
         [void](New-Item -ItemType Directory -Path $maliciousWorkingDirectory -Force)
         Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\where.exe') -Destination (Join-Path $maliciousWorkingDirectory 'powershell.exe')
         $codexMaliciousCwdResult = Invoke-WindowsHookCommand -Command ([string]$codexPiiHandlers[0].commandWindows) -InputText $writePayload -WorkingDirectory $maliciousWorkingDirectory
-        Assert-DenyResult -Result $codexMaliciousCwdResult -SensitiveValue $emailValue -Message 'Codex commandWindows executable shadowing 방어 실패'
+        Assert-DenyResult -Result $codexMaliciousCwdResult -SensitiveValue $secretValue -Message 'Codex commandWindows executable shadowing 방어 실패'
     }
     finally {
         $env:KB_VAULT = $originalHookVault
@@ -666,7 +776,7 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
         cwd = $testRoot
         tool_input = [ordered]@{ file_path = (Join-Path $noteDirectory 'mixed.md'); content = ('test@example.com and ' + $emailValue) }
     })
-    Assert-DenyResult -Result (Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $mixedPayload) -SensitiveValue $emailValue -Message 'mixed email deny 실패'
+    Assert-WarningResult -Result (Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $mixedPayload) -Categories 'EMAIL' -SensitiveValues @($emailValue)
 
     foreach ($targetPath in @((Join-Path $noteDirectory 'private.pdf'), (Join-Path $vaultA '_kit\private.md'))) {
         $payload = ConvertTo-CompactJson ([ordered]@{
@@ -677,13 +787,16 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
         Assert-DenyResult -Result (Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $payload) -SensitiveValue $secretValue -Message 'extension/_kit deny 실패'
     }
 
-    $sensitiveName = Join-Path $noteDirectory 'customer-private.person@corp.invalid-new.md'
+    $sensitiveName = Join-Path $noteDirectory ('api_key=' + $secretValue + '.md')
     $namePayload = ConvertTo-CompactJson ([ordered]@{
         tool_name = 'Write'
         cwd = $testRoot
-        tool_input = [ordered]@{ file_path = $sensitiveName; content = 'safe content' }
+        tool_input = [ordered]@{ file_path = $sensitiveName; content = $emailValue }
     })
-    Assert-DenyResult -Result (Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $namePayload) -SensitiveValue 'private.person@corp.invalid' -Message 'filename PII deny 실패'
+    $nameResult = Invoke-ChildPowerShell -ScriptPath $piiHook -Arguments @('-VaultPath', $vaultA, '-StateDirectory', $stateDirectory) -InputText $namePayload
+    Assert-DenyResult -Result $nameResult -SensitiveValue $secretValue -Message 'filename PII deny 실패'
+    Assert-True (($nameResult.Stdout | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason.Contains('SECRET, EMAIL')) 'filename deny 전체 범주 누락'
+    Assert-True (-not (($nameResult.Stdout + $nameResult.Stderr).Contains($emailValue))) 'filename deny email 노출'
 
     $editPath = Join-Path $noteDirectory 'edit.md'
     [System.IO.File]::WriteAllText($editPath, "api_key=placeholder`r`n", $utf8NoBom)
@@ -949,12 +1062,145 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $conflictHome '.ai-session-kit\install-state'))) 'conflict setup이 install-state를 만들었습니다.'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $conflictHome '.ai-session-kit\runtime'))) 'conflict setup이 runtime을 만들었습니다.'
 
+    $updateRoot = Join-Path $testRoot 'Updates'
+    $updateHome = Join-Path $updateRoot 'User Home'
+    $updateVault = Join-Path $updateRoot "Vault O'Brien"
+    $updateState = Join-Path $updateHome '.ai-session-kit'
+    $updateRuntime = Join-Path $updateState 'runtime'
+    $updateCache = Join-Path $updateState 'update-check'
+    $savedUpdateEnvironment = @{}
+    foreach ($key in @('AI_SESSION_KIT_UPDATE_CURL', 'AI_SESSION_KIT_UPDATE_API', 'AI_SESSION_KIT_UPDATE_SYNC', 'AI_SESSION_KIT_NOW_EPOCH', 'UPDATE_TEST_ROOT')) {
+        $savedUpdateEnvironment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+    }
+    try {
+        $env:AI_SESSION_KIT_USER_HOME = $updateHome
+        $env:AI_SESSION_KIT_UPDATE_SYNC = '1'
+        $env:AI_SESSION_KIT_NOW_EPOCH = '1800000000'
+        $env:AI_SESSION_KIT_UPDATE_API = 'https://update.invalid/latest'
+        $env:UPDATE_TEST_ROOT = $updateRoot
+        [void][IO.Directory]::CreateDirectory($updateRoot)
+        $env:AI_SESSION_KIT_UPDATE_CURL = Join-Path $updateRoot 'curl.ps1'
+        $fakeCurl = @'
+$ErrorActionPreference = 'Stop'
+[IO.File]::AppendAllText((Join-Path $env:UPDATE_TEST_ROOT 'curl.log'), (($args -join ' ') + "`n"))
+$output = ''
+$url = ''
+for ($i = 0; $i -lt $args.Count; $i++) {
+    switch -CaseSensitive ($args[$i]) {
+        '--output' { $i++; $output = $args[$i] }
+        '--max-time' { $i++ }
+        '--connect-timeout' { $i++ }
+        '--proto' { $i++ }
+        '--proto-redir' { $i++ }
+        '--user-agent' { $i++ }
+        default { if (-not $args[$i].StartsWith('--')) { $url = $args[$i] } }
+    }
+}
+switch ($url) {
+    'https://update.invalid/latest' { [IO.File]::ReadAllText((Join-Path $env:UPDATE_TEST_ROOT 'release.json')) }
+    'https://update.invalid/zip' { [IO.File]::Copy((Join-Path $env:UPDATE_TEST_ROOT 'release.zip'), $output) }
+    'https://update.invalid/sums' { [IO.File]::Copy((Join-Path $env:UPDATE_TEST_ROOT 'SHA256SUMS'), $output) }
+    default { exit 1 }
+}
+exit 0
+'@
+        [IO.File]::WriteAllText($env:AI_SESSION_KIT_UPDATE_CURL, $fakeCurl, [Text.UTF8Encoding]::new($true))
+        $installedUpdate = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $updateVault)
+        Assert-True ($installedUpdate.Status -eq 0) ('update fixture 설치 실패: ' + $installedUpdate.Stderr)
+        Assert-True ([IO.File]::ReadAllText((Join-Path $updateRuntime 'VERSION')).Trim() -eq ([IO.File]::ReadAllText((Join-Path $repoRoot 'package.json')) | ConvertFrom-Json).version) 'source VERSION이 기록되지 않았습니다.'
+        [IO.File]::WriteAllText((Join-Path $updateRuntime 'VERSION'), "1.2.3`n", $utf8NoBom)
+        [void][IO.Directory]::CreateDirectory($updateCache)
+        [IO.File]::WriteAllText((Join-Path $updateCache 'last-check'), "1799999999`n", $utf8NoBom)
+        [IO.File]::WriteAllText((Join-Path $updateCache 'latest-tag'), "v1.10.0`n", $utf8NoBom)
+        $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK = ''
+        $updateHook = Join-Path $updateRuntime 'hooks\session-context.ps1'
+        $notice = Invoke-ChildPowerShell -ScriptPath $updateHook -Arguments @('-StateDirectory', $updateState) -InputText '{}'
+        Assert-True ($notice.Stdout.Contains('## 킷 업데이트')) '새 버전 안내가 없습니다.'
+        Assert-True ($notice.Stdout.Contains('설치된 버전 v1.2.3')) '설치 버전 안내가 다릅니다.'
+        $repeatedNotice = Invoke-ChildPowerShell -ScriptPath $updateHook -Arguments @('-StateDirectory', $updateState) -InputText '{}'
+        Assert-True (-not $repeatedNotice.Stdout.Contains('킷 업데이트')) '같은 버전을 두 번 안내했습니다.'
+        Assert-True (-not [IO.File]::Exists((Join-Path $updateRoot 'curl.log'))) '24시간 안에 업데이트를 조회했습니다.'
+        [IO.File]::WriteAllText((Join-Path $updateRoot 'release.json'), '{"tag_name":"v2.0.0"}', $utf8NoBom)
+        [IO.File]::WriteAllText((Join-Path $updateCache 'last-check'), "1799913600`n", $utf8NoBom)
+        $refreshedNotice = Invoke-ChildPowerShell -ScriptPath $updateHook -Arguments @('-StateDirectory', $updateState) -InputText '{}'
+        Assert-True ($refreshedNotice.Stdout.Contains('v2.0.0')) '오래된 캐시를 갱신하지 않았습니다.'
+        Assert-True ([IO.File]::ReadAllText((Join-Path $updateCache 'latest-tag')).Trim() -eq 'v2.0.0') '조회 tag가 캐시에 없습니다.'
+        Assert-True ([IO.File]::ReadAllText((Join-Path $updateRoot 'curl.log')).Contains('--proto =https --proto-redir =https --connect-timeout 10 --max-time 10')) '조회 timeout 또는 HTTPS 제한이 다릅니다.'
+        $disabledUpdate = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $updateVault, '-NoUpdateCheck')
+        Assert-True ($disabledUpdate.Status -eq 0 -and $disabledUpdate.Stdout.Contains('· 업데이트 확인: 꺼짐')) 'NoUpdateCheck를 저장하지 않았습니다.'
+        $reinstalledUpdate = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $updateVault)
+        Assert-True ($reinstalledUpdate.Status -eq 0 -and [IO.File]::ReadAllText((Join-Path $updateState 'update-check.conf')).Contains('enabled=0')) '재설치가 업데이트 설정을 바꿨습니다.'
+        [IO.File]::WriteAllText((Join-Path $updateRuntime 'VERSION'), "1.2.3`n", $utf8NoBom)
+        [IO.File]::WriteAllText((Join-Path $updateCache 'last-check'), "0`n", $utf8NoBom)
+        $requestsBefore = [IO.File]::ReadAllText((Join-Path $updateRoot 'curl.log'))
+        $disabledNotice = Invoke-ChildPowerShell -ScriptPath $updateHook -Arguments @('-StateDirectory', $updateState) -InputText '{}'
+        Assert-True (-not $disabledNotice.Stdout.Contains('킷 업데이트')) '꺼진 업데이트 확인을 안내했습니다.'
+        Assert-True ([IO.File]::ReadAllText((Join-Path $updateRoot 'curl.log')) -ceq $requestsBefore) '꺼진 업데이트 확인이 조회했습니다.'
+
+        $cli = Join-Path $updateRoot 'release\cli'
+        [void][IO.Directory]::CreateDirectory($cli)
+        foreach ($relative in [IO.File]::ReadAllLines((Join-Path $repoRoot 'tests\expected-artifact-manifest.txt'))) {
+            if ($relative -in @('VERSION', '.ai-session-kit-build')) { continue }
+            $destination = Join-Path $cli $relative
+            [void][IO.Directory]::CreateDirectory((Split-Path -Parent $destination))
+            [IO.File]::Copy((Join-Path $repoRoot $relative), $destination)
+        }
+        [IO.File]::WriteAllText((Join-Path $cli 'VERSION'), "9.8.7`n", $utf8NoBom)
+        $archive = Join-Path $updateRoot 'release.zip'
+        Compress-Archive -LiteralPath $cli -DestinationPath $archive
+        $release = @{
+            tag_name = 'v9.8.7'
+            assets = @(
+                @{ name = 'ai-session-kit-cli-v9.8.7.zip'; browser_download_url = 'https://update.invalid/zip' },
+                @{ name = 'SHA256SUMS'; browser_download_url = 'https://update.invalid/sums' }
+            )
+        } | ConvertTo-Json -Depth 5
+        [IO.File]::WriteAllText((Join-Path $updateRoot 'release.json'), $release, $utf8NoBom)
+        [IO.File]::WriteAllText((Join-Path $updateRoot 'SHA256SUMS'), (('0' * 64) + "  ai-session-kit-cli-v9.8.7.zip`n"), $utf8NoBom)
+        $runtimeBefore = Get-TreeFingerprint $updateRuntime
+        $updateScript = Join-Path $updateRuntime 'scripts\update.ps1'
+        $existingUpdate = Join-Path $updateState 'updates\v9.8.7'
+        [void][IO.Directory]::CreateDirectory($existingUpdate)
+        $existingResult = Invoke-ChildPowerShell -ScriptPath $updateScript -Arguments @('-StateDirectory', $updateState)
+        Assert-True ($existingResult.Status -ne 0 -and $existingResult.Stderr.Contains($existingUpdate) -and $existingResult.Stderr.Contains('진행 중인 업데이트가 없다면 이 폴더를 지운 뒤 다시 실행하세요')) '기존 다운로드 폴더 재시도 안내가 없습니다.'
+        Assert-True ([IO.Directory]::Exists($existingUpdate)) '기존 다운로드 폴더를 지웠습니다.'
+        [IO.Directory]::Delete($existingUpdate)
+        $badChecksum = Invoke-ChildPowerShell -ScriptPath $updateScript -Arguments @('-StateDirectory', $updateState)
+        Assert-True ($badChecksum.Status -ne 0 -and $badChecksum.Stderr.Contains('체크섬이 일치하지 않습니다')) '잘못된 체크섬을 거부하지 않았습니다.'
+        Assert-True ((Get-TreeFingerprint $updateRuntime) -ceq $runtimeBefore) '체크섬 실패가 runtime을 변경했습니다.'
+        $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        [IO.File]::WriteAllText((Join-Path $updateRoot 'SHA256SUMS'), ($hash + "  ai-session-kit-cli-v9.8.7.zip`n"), $utf8NoBom)
+        $updated = Invoke-ChildPowerShell -ScriptPath $updateScript -Arguments @('-StateDirectory', $updateState)
+        Assert-True ($updated.Status -eq 0) ('정상 업데이트 실패: ' + $updated.Stderr + $updated.Stdout)
+        Assert-True ([IO.File]::ReadAllText((Join-Path $updateRuntime 'VERSION')).Trim() -eq '9.8.7') '업데이트가 setup을 재실행하지 않았습니다.'
+        Assert-True ($updated.Stdout.Contains('새 세션부터 적용')) '업데이트 완료 안내가 없습니다.'
+        foreach ($downloadUrl in @('https://update.invalid/zip', 'https://update.invalid/sums')) {
+            $downloads = @([IO.File]::ReadAllLines((Join-Path $updateRoot 'curl.log')) | Where-Object { $_.Contains($downloadUrl) -and $_.Contains('--proto =https --proto-redir =https --connect-timeout 10 --max-time 300') })
+            Assert-True ($downloads.Count -gt 0) ('다운로드 timeout 또는 HTTPS 제한이 다릅니다: ' + $downloadUrl)
+        }
+        Assert-True ([IO.File]::ReadAllText((Join-Path $updateState 'update-check.conf')).Contains('enabled=0')) '업데이트가 확인 설정을 바꿨습니다.'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $updateState 'updates\v9.8.7'))) '성공한 다운로드 폴더가 남았습니다.'
+        $removedUpdate = Invoke-ChildPowerShell -ScriptPath $uninstallScript
+        Assert-True ($removedUpdate.Status -eq 0) ('update fixture 제거 실패: ' + $removedUpdate.Stderr)
+        foreach ($removed in @('update-check.conf', 'update-check', 'updates')) {
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $updateState $removed))) ('uninstall이 ' + $removed + ' 을 남겼습니다.')
+        }
+    }
+    finally {
+        foreach ($key in $savedUpdateEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($key, $savedUpdateEnvironment[$key], 'Process')
+        }
+        $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK = '1'
+        $env:AI_SESSION_KIT_USER_HOME = $userHome
+    }
+
     Write-Output 'PASS: native Windows installer and hooks'
 }
 finally {
     if (-not [string]::IsNullOrWhiteSpace($substDrive)) {
         & $substExecutable $substDrive /D 2>$null | Out-Null
     }
+    $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK = $originalSkipUpdate
     $env:AI_SESSION_KIT_USER_HOME = $originalOverride
     if (Test-Path -LiteralPath $testRoot) {
         Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue

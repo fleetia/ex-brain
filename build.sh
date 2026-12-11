@@ -14,6 +14,7 @@ OUT_ARG="${1:-$SRC/dist}"
 BUILD_MARKER=".ai-session-kit-build"
 BUILD_MARKER_CONTENT="ai-session-kit-build-v1"
 ARTIFACT_MANIFEST="$SRC/tests/expected-artifact-manifest.txt"
+VERSION="$(jq -er '.version | select(type == "string" and length > 0)' "$SRC/package.json")"
 
 normalize_absolute_path() {
   local path="$1" part count result=""
@@ -107,7 +108,7 @@ while IFS= read -r artifact_path || [ -n "$artifact_path" ]; do
       echo "✗ 배포 allowlist에 안전하지 않은 경로가 있습니다: $artifact_path"
       exit 1
       ;;
-    "$BUILD_MARKER"|README.md) continue ;;
+    "$BUILD_MARKER"|README.md|VERSION) continue ;;
   esac
   source_path="$SRC/$artifact_path"
   if [ ! -f "$source_path" ] || [ -L "$source_path" ]; then
@@ -153,7 +154,7 @@ for variant in cli app; do
   mkdir -p "$staged"
   while IFS= read -r artifact_path || [ -n "$artifact_path" ]; do
     case "$artifact_path" in
-      "$BUILD_MARKER"|README.md) continue ;;
+      "$BUILD_MARKER"|README.md|VERSION) continue ;;
       */*) mkdir -p "$staged/${artifact_path%/*}" ;;
     esac
     cp -p "$SRC/$artifact_path" "$staged/$artifact_path"
@@ -163,6 +164,7 @@ for variant in cli app; do
     echo "✗ 배포 산출물에 regular file/directory가 아닌 항목이 있습니다: $unexpected_node"
     exit 1
   fi
+  printf '%s\n' "$VERSION" > "$staged/VERSION"
   cp "$SRC/readmes/README-$variant.md" "$staged/README.md"
   printf '%s\n' "$BUILD_MARKER_CONTENT" > "$staged/$BUILD_MARKER"
   unexpected_node="$(find "$staged" ! -type f ! -type d -print -quit)"

@@ -9,7 +9,7 @@ PII_HOOK="$ROOT/hooks/check-pii.sh"
 SESSION_HOOK="$ROOT/hooks/session-context.sh"
 BASH_BIN="${AI_SESSION_KIT_TEST_BASH:-/bin/bash}"
 TEST_BASH_PATH="${BASH_BIN%/*}:$PATH"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 STATELESS_LEGACY_SENTINEL_SKILLS=(session-start session-end kb-lookup kb-routing)
 STATELESS_LEGACY_SEVEN_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing)
 STATELESS_LEGACY_NINE_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
@@ -18,6 +18,7 @@ TEST_BASE="${TMPDIR:-/tmp}"
 TEST_BASE="${TEST_BASE%/}"
 TEST_BASE="$(cd "$TEST_BASE" && pwd -P)"
 TEST_ROOT="$(mktemp -d "$TEST_BASE/ai-session-kit-tests.XXXXXX")"
+export AI_SESSION_KIT_UPDATE_CURL=/usr/bin/false AI_SESSION_KIT_UPDATE_SYNC=1
 export AI_SESSION_KIT_SUMMARY_CLI=none AI_SESSION_KIT_SCHEDULER=none
 export AI_SESSION_KIT_CRONTAB="$TEST_ROOT/missing-crontab"
 export AI_SESSION_KIT_LAUNCHCTL="$TEST_ROOT/missing-launchctl"
@@ -625,6 +626,25 @@ outside="$pii_root/outside.md"
 mkdir -p "$pii_vault/10.notes"
 secret_value='not-for-output-1234567890'
 
+assert_pii_warning() {
+  local output="$1" categories="$2" value
+  shift 2
+  printf '%s' "$output" | jq -se --arg categories "$categories" '
+    length == 1 and (.[0] |
+      (keys == ["hookSpecificOutput", "systemMessage"]) and
+      (.hookSpecificOutput | keys == ["additionalContext", "hookEventName"]) and
+      .hookSpecificOutput.hookEventName == "PreToolUse" and
+      .systemMessage == ("기록에 민감정보 후보(" + $categories + ")가 있습니다. 값은 출력하지 않았습니다. 업무에 필요한 연락처면 그대로 두어도 되고, 남에게 보여 줄 기록이면 역할명이나 예시값으로 바꾸세요.") and
+      .hookSpecificOutput.additionalContext == ("이번 vault 쓰기에 민감정보 후보(" + $categories + ")가 있습니다. 쓰기는 진행됩니다. 이 대화에서 같은 범주를 아직 알리지 않았다면 사용자에게 한 번 알리고, 사용자가 원하면 해당 값을 역할명이나 예시값으로 바꾸세요. 이미 알렸다면 다시 알리지 마세요. 값을 대화에 다시 적지 마세요.")
+    )
+  ' >/dev/null || fail "PII warning shape 또는 범주 병합 실패"
+  for value in "$@"; do
+    case "$output" in
+      *"$value"*) fail "PII warning이 민감정보를 출력했습니다" ;;
+    esac
+  done
+}
+
 outside_input="$(jq -n --arg path "$outside" --arg content "password=$secret_value" '{
   tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
 }')"
@@ -636,30 +656,136 @@ write_input="$(jq -n --arg path "$pii_vault/10.notes/private.md" --arg content "
   tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
 }')"
 write_output="$(printf '%s' "$write_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
-printf '%s' "$write_output" | jq -e '
-  .hookSpecificOutput.hookEventName == "PreToolUse" and
-  .hookSpecificOutput.permissionDecision == "deny"
-' >/dev/null || fail "Claude Write PII deny shape 실패"
-case "$write_output" in
-  *"$email_value"*) fail "PII hook이 secret value를 출력했습니다" ;;
-esac
+assert_pii_warning "$write_output" EMAIL "$email_value"
 
 mixed_email_input="$(jq -n --arg path "$pii_vault/10.notes/mixed.md" --arg content "test@example.com and $email_value" '{
   tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
 }')"
 mixed_email_output="$(printf '%s' "$mixed_email_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
-printf '%s' "$mixed_email_output" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null ||
-  fail "placeholder와 실제 email이 같은 줄일 때 실제 값을 놓쳤습니다"
+assert_pii_warning "$mixed_email_output" EMAIL "$email_value"
 
-sensitive_name='customer-private.person@corp.invalid.md'
-filename_input="$(jq -n --arg path "$pii_vault/10.notes/$sensitive_name" --arg content "safe content" '{
+mixed_secret_input="$(jq -n --arg path "$pii_vault/10.notes/mixed-secret.md" --arg content "$email_value api_key=$secret_value" '{
+  tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
+}')"
+mixed_secret_output="$(printf '%s' "$mixed_secret_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
+printf '%s' "$mixed_secret_output" | jq -se '
+  length == 1 and .[0].hookSpecificOutput.permissionDecision == "deny" and
+  (.[0].hookSpecificOutput.permissionDecisionReason | contains("EMAIL, SECRET"))
+' >/dev/null || fail "EMAIL과 SECRET이 함께 있을 때 전체 범주를 포함한 deny 실패"
+case "$mixed_secret_output" in
+  *"$email_value"*|*"$secret_value"*) fail "mixed deny가 민감정보를 출력했습니다" ;;
+esac
+
+while IFS='|' read -r category value; do
+  category_input="$(jq -n --arg path "$pii_vault/10.notes/category.md" --arg content "$value" '{
+    tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
+  }')"
+  category_output="$(printf '%s' "$category_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
+  case "$category" in
+    PASS) [ -z "$category_output" ] || fail "예시값 또는 Luhn 무효 값에서 출력이 발생했습니다" ;;
+    PHONE|IP) assert_pii_warning "$category_output" "$category" "$value" ;;
+    *)
+      printf '%s' "$category_output" | jq -e --arg category "$category" '
+        .hookSpecificOutput.permissionDecision == "deny" and
+        (.hookSpecificOutput.permissionDecisionReason | contains("(" + $category + ")"))
+      ' >/dev/null || fail "$category 차단 실패"
+      case "$category_output" in
+        *"$value"*) fail "$category deny가 민감정보를 출력했습니다" ;;
+      esac
+      ;;
+  esac
+done <<'CASES'
+RRN|900101-1234567
+RRN|900101-8234567
+RRN|901231-1234567
+CARD|4111-1111-1111-1111
+CARD|5555 5555 5555 4444
+CARD|1234 4111 1111 1111 1111
+CARD|1234-4111-1111-1111-1111
+CARD|xxxx XXXX **** 4111 1111 1111 1111
+CARD|4111-1111-1111-1112;4111-1111-1111-1111
+CARD|****-****-****-1234;4111-1111-1111-1111
+DSN|postgres://db.corp.invalid/data
+PHONE|02-9876-5432
+IP|203.0.113.42
+PASS|4111-1111-1111-1112
+PASS|4111 1111 1111 1112
+PASS|1234 4111 1111 1111 1112
+PASS|1234-4111-1111-1111-1112
+PASS|1234 4111 xxxx XXXX 1111
+PASS|4111-1111-1111-1112;4111-1111-1111-1112;4111-1111-1111-1112
+PASS|x4111 1111 1111 1111;4111 1111 1111 1111X;*4111 1111 1111 1111;4111 1111 1111 1111*
+PASS|04111 1111 1111 1111;4111 1111 1111 11110
+PASS|0000-0000-0000-0000
+PASS|4111-xxxx-XXXX-1111
+PASS|000000-0000000
+PASS|900101-xxxxxxx 900101-XXXXXXX 900101-1******
+PASS|900101-0234567 900101-9234567
+PASS|901301-1234567 900001-1234567 900100-1234567 900132-1234567
+PASS|test@example.com noreply@corp.invalid 010-0000-0000 02-1234-5678 192.168.1.1
+CASES
+
+performance_bash="$BASH_BIN"
+if [ -x /bin/bash ]; then
+  performance_bash=/bin/bash
+fi
+while IFS='|' read -r label value; do
+  performance_input="$(jq -n --arg path "$pii_vault/10.notes/performance.md" --arg value "$value" --arg secret "$secret_value" '{
+    tool_name: "Write", cwd: "/",
+    tool_input: {file_path: $path, content: (([range(1000) | $value] | join("\n")) + "\napi_key=" + $secret)}
+  }')"
+  performance_start=$SECONDS
+  performance_output="$(printf '%s' "$performance_input" | KB_VAULT="$pii_vault" "$performance_bash" "$PII_HOOK")"
+  performance_elapsed=$((SECONDS - performance_start))
+  [ "$performance_elapsed" -lt 5 ] || fail "$label 1000행 검사가 5초 이상 걸렸습니다: ${performance_elapsed}s"
+  printf '%s' "$performance_output" | jq -e '
+    .hookSpecificOutput.permissionDecision == "deny" and
+    (.hookSpecificOutput.permissionDecisionReason | contains("(SECRET)"))
+  ' >/dev/null || fail "$label 1000행 뒤 SECRET 차단 실패"
+  printf 'PII performance: %s 1000 rows (%s): %ss\n' "$label" "$performance_bash" "$performance_elapsed"
+done <<'CASES'
+numeric-card|4111-1111-1111-1112
+masked-card|****-****-****-1234
+CASES
+
+phone_value='02-9876-5432'
+ip_value='203.0.113.42'
+warning_path="$pii_vault/10.notes/$email_value.md"
+warning_input="$(jq -n --arg path "$warning_path" --arg content "$email_value $phone_value" '{
+  tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
+}')"
+warning_output="$(printf '%s' "$warning_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
+assert_pii_warning "$warning_output" 'EMAIL, PHONE' "$email_value" "$phone_value"
+
+printf 'contact=%s\naddress=placeholder\n' "$phone_value" > "$warning_path"
+warning_edit_input="$(jq -n --arg path "$warning_path" --arg ip "$ip_value" '{
+  tool_name: "Edit", cwd: "/", tool_input: {file_path: $path, old_string: "placeholder", new_string: $ip}
+}')"
+warning_edit_output="$(printf '%s' "$warning_edit_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
+assert_pii_warning "$warning_edit_output" 'EMAIL, PHONE, IP' "$email_value" "$phone_value" "$ip_value"
+
+warning_patch="*** Begin Patch
+*** Add File: $warning_path
++$phone_value
+*** Add File: $pii_vault/10.notes/address.md
++$email_value $ip_value
+*** End Patch"
+warning_patch_input="$(jq -n --arg patch "$warning_patch" '{tool_name: "apply_patch", tool_input: {command: $patch}}')"
+warning_patch_output="$(printf '%s' "$warning_patch_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
+assert_pii_warning "$warning_patch_output" 'EMAIL, PHONE, IP' "$email_value" "$phone_value" "$ip_value"
+
+sensitive_name="api_key=$secret_value.md"
+filename_input="$(jq -n --arg path "$pii_vault/10.notes/$sensitive_name" --arg content "$email_value" '{
   tool_name: "Write", cwd: "/", tool_input: {file_path: $path, content: $content}
 }')"
 filename_output="$(printf '%s' "$filename_input" | KB_VAULT="$pii_vault" "$BASH_BIN" "$PII_HOOK")"
-printf '%s' "$filename_output" | jq -e '.hookSpecificOutput.permissionDecision == "deny"' >/dev/null ||
+printf '%s' "$filename_output" | jq -e '
+  .hookSpecificOutput.permissionDecision == "deny" and
+  (.hookSpecificOutput.permissionDecisionReason | contains("SECRET, EMAIL"))
+' >/dev/null ||
   fail "민감정보가 포함된 vault-relative filename을 검사하지 않았습니다"
 case "$filename_output" in
-  *"private.person@corp.invalid"*) fail "filename deny가 민감정보를 출력했습니다" ;;
+  *"$secret_value"*|*"$email_value"*) fail "filename deny가 민감정보를 출력했습니다" ;;
 esac
 
 extension_input="$(jq -n --arg path "$pii_vault/10.notes/private.pdf" --arg content "secret=$secret_value" '{
@@ -1079,6 +1205,165 @@ assert_eq "$(cat "$SUMMARY_TEST_CRONTAB")" '15 4 * * * /user/backup'
 AI_SESSION_KIT_LAUNCHCTL="$case_root/missing-launchctl" AI_SESSION_KIT_SYSTEMCTL="$case_root/missing-systemctl" \
   AI_SESSION_KIT_CRONTAB="$case_root/missing-crontab" summary_remove_all_schedulers ||
   fail "없는 스케줄러 도구를 제거 실패로 처리했습니다"
+)
+
+(
+case_root="$TEST_ROOT/updates"
+user_home="$case_root/user-home"
+vault="$case_root/vault"
+state_dir="$user_home/.ai-session-kit"
+mkdir -p "$case_root"
+run_setup "$user_home" "$vault" "$case_root/setup.log"
+assert_eq "$(cat "$state_dir/runtime/VERSION")" "$(jq -r .version "$ROOT/package.json")"
+assert_file_contains "$state_dir/update-check.conf" 'enabled=1'
+assert_file_contains "$case_root/setup.log" '· 업데이트 확인: 켜짐'
+printf '1.2.3\n' > "$state_dir/runtime/VERSION"
+mkdir -p "$state_dir/update-check"
+export AI_SESSION_KIT_NOW_EPOCH=1800000000
+export AI_SESSION_KIT_UPDATE_API=https://update.invalid/latest
+export AI_SESSION_KIT_UPDATE_CURL="$case_root/curl"
+export UPDATE_TEST_ROOT="$case_root"
+cat > "$AI_SESSION_KIT_UPDATE_CURL" <<'CURL'
+#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$*" >> "$UPDATE_TEST_ROOT/curl.log"
+output=''
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --output) output="$2"; shift 2 ;;
+    --max-time|--connect-timeout|--proto|--proto-redir|--user-agent) shift 2 ;;
+    --*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+case "$url" in
+  https://update.invalid/latest) cat "$UPDATE_TEST_ROOT/release.json" ;;
+  https://update.invalid/zip) cp "$UPDATE_TEST_ROOT/release.zip" "$output" ;;
+  https://update.invalid/sums) cp "$UPDATE_TEST_ROOT/SHA256SUMS" "$output" ;;
+  *) exit 1 ;;
+esac
+CURL
+chmod +x "$AI_SESSION_KIT_UPDATE_CURL"
+printf '{"tag_name":"v1.10.0"}\n' > "$case_root/release.json"
+printf '1799999999\n' > "$state_dir/update-check/last-check"
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" "$BASH_BIN" "$SESSION_HOOK" > "$case_root/fresh.json"
+[ ! -e "$case_root/curl.log" ] || fail "24시간 안에 업데이트를 조회했습니다"
+printf '1799913600\n' > "$state_dir/update-check/last-check"
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" "$BASH_BIN" "$SESSION_HOOK" > "$case_root/notice.json"
+assert_eq "$(cat "$state_dir/update-check/latest-tag")" v1.10.0
+assert_eq "$(cat "$state_dir/update-check/last-check")" "$AI_SESSION_KIT_NOW_EPOCH"
+assert_file_contains "$case_root/notice.json" '## 킷 업데이트'
+assert_file_contains "$case_root/notice.json" 'v1.10.0'
+assert_file_contains "$case_root/notice.json" '설치된 버전 v1.2.3'
+assert_file_contains "$case_root/notice.json" "$state_dir/runtime/scripts/update.sh"
+assert_file_contains "$case_root/curl.log" '--max-time 10 --user-agent ai-session-kit-update-check'
+assert_file_contains "$case_root/curl.log" '--proto =https --proto-redir =https --connect-timeout 10 --max-time 10'
+if grep -Fq "$user_home" "$case_root/curl.log"; then fail "업데이트 조회에 사용자 경로를 보냈습니다"; fi
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" "$BASH_BIN" "$SESSION_HOOK" > "$case_root/repeated.json"
+if grep -q '킷 업데이트' "$case_root/repeated.json"; then fail "같은 버전을 다시 안내했습니다"; fi
+assert_eq "$(wc -l < "$case_root/curl.log" | tr -d '[:space:]')" 1
+printf 'dev\n' > "$state_dir/runtime/VERSION"
+printf 'v2.0.0\n' > "$state_dir/update-check/latest-tag"
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" "$BASH_BIN" "$SESSION_HOOK" > "$case_root/dev.json"
+if grep -q '킷 업데이트' "$case_root/dev.json"; then fail "dev 버전을 비교했습니다"; fi
+
+# The detached worker must also persist its result after the hook exits.
+printf '0\n' > "$state_dir/update-check/last-check"
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" AI_SESSION_KIT_UPDATE_SYNC=0 \
+  "$BASH_BIN" "$SESSION_HOOK" > "$case_root/async.json"
+for ((attempt=0; attempt<100; attempt+=1)); do
+  [ "$(cat "$state_dir/update-check/latest-tag")" != v1.10.0 ] || break
+  sleep 0.1
+done
+assert_eq "$(cat "$state_dir/update-check/latest-tag")" v1.10.0
+
+AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$SETUP" --no-update-check "$vault" > "$case_root/disabled-setup.log"
+assert_file_contains "$case_root/disabled-setup.log" '· 업데이트 확인: 꺼짐'
+run_setup "$user_home" "$vault" "$case_root/reinstall.log"
+assert_file_contains "$state_dir/update-check.conf" 'enabled=0'
+printf '1.2.3\n' > "$state_dir/runtime/VERSION"
+printf '0\n' > "$state_dir/update-check/last-check"
+printf 'v9.8.7\n' > "$state_dir/update-check/latest-tag"
+requests_before="$(wc -l < "$case_root/curl.log")"
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" "$BASH_BIN" "$SESSION_HOOK" > "$case_root/disabled.json"
+assert_eq "$(wc -l < "$case_root/curl.log")" "$requests_before"
+if grep -q '킷 업데이트' "$case_root/disabled.json"; then fail "꺼진 업데이트 확인을 안내했습니다"; fi
+
+"$BASH_BIN" "$ROOT/build.sh" "$case_root/release" > "$case_root/build.log"
+printf '9.8.7\n' > "$case_root/release/cli/VERSION"
+python3 - "$case_root/release" "$case_root/release.zip" <<'ZIP'
+from pathlib import Path
+import sys, zipfile
+root = Path(sys.argv[1])
+with zipfile.ZipFile(sys.argv[2], 'w') as archive:
+    for path in (root / 'cli').rglob('*'):
+        archive.write(path, path.relative_to(root))
+ZIP
+jq -n '{tag_name:"v9.8.7",assets:[
+  {name:"ai-session-kit-cli-v9.8.7.zip",browser_download_url:"https://update.invalid/zip"},
+  {name:"SHA256SUMS",browser_download_url:"https://update.invalid/sums"}
+]}' > "$case_root/release.json"
+checksum="$(shasum -a 256 "$case_root/release.zip")"
+printf '%s  ai-session-kit-cli-v9.8.7.zip\n' "${checksum%% *}" > "$case_root/SHA256SUMS"
+mkdir -p "$state_dir/updates/v9.8.7"
+if AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$state_dir/runtime/scripts/update.sh" > "$case_root/existing-update.log" 2>&1; then
+  fail "기존 다운로드 폴더를 재사용했습니다"
+fi
+assert_file_contains "$case_root/existing-update.log" "$state_dir/updates/v9.8.7"
+assert_file_contains "$case_root/existing-update.log" '진행 중인 업데이트가 없다면 이 폴더를 지운 뒤 다시 실행하세요'
+[ -d "$state_dir/updates/v9.8.7" ] || fail "기존 다운로드 폴더를 지웠습니다"
+rmdir "$state_dir/updates/v9.8.7"
+AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$state_dir/runtime/scripts/update.sh" > "$case_root/update.log" 2>&1 || {
+  cat "$case_root/update.log" >&2; fail "정상 체크섬 업데이트 실패"
+}
+assert_eq "$(cat "$state_dir/runtime/VERSION")" 9.8.7
+assert_file_contains "$case_root/update.log" '새 세션부터 적용'
+for download_url in https://update.invalid/zip https://update.invalid/sums; do
+  grep -F "$download_url" "$case_root/curl.log" |
+    grep -F -- '--proto =https --proto-redir =https --connect-timeout 10 --max-time 300' >/dev/null ||
+    fail "다운로드 timeout 또는 HTTPS 제한이 다릅니다: $download_url"
+done
+assert_file_contains "$state_dir/update-check.conf" 'enabled=0'
+assert_file_contains "$state_dir/auto-summary.conf" 'enabled=0'
+[ ! -e "$state_dir/updates/v9.8.7" ] || fail "성공한 다운로드 폴더가 남았습니다"
+AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$state_dir/runtime/scripts/update.sh" > "$case_root/current.log"
+assert_file_contains "$case_root/current.log" '이미 최신'
+
+printf '1.2.3\n' > "$state_dir/runtime/VERSION"
+printf '%064d  ai-session-kit-cli-v9.8.7.zip\n' 0 > "$case_root/SHA256SUMS"
+if AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$state_dir/runtime/scripts/update.sh" > "$case_root/bad-checksum.log" 2>&1; then
+  fail "잘못된 체크섬을 허용했습니다"
+fi
+assert_eq "$(cat "$state_dir/runtime/VERSION")" 1.2.3
+assert_file_contains "$case_root/bad-checksum.log" '체크섬이 일치하지 않습니다'
+
+python3 - "$case_root/release.zip" <<'ZIP'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as archive:
+    archive.writestr('cli/../../escape', 'unsafe')
+ZIP
+checksum="$(shasum -a 256 "$case_root/release.zip")"
+printf '%s  ai-session-kit-cli-v9.8.7.zip\n' "${checksum%% *}" > "$case_root/SHA256SUMS"
+if AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$state_dir/runtime/scripts/update.sh" > "$case_root/bad-path.log" 2>&1; then
+  fail "zip traversal을 허용했습니다"
+fi
+assert_eq "$(cat "$state_dir/runtime/VERSION")" 1.2.3
+[ ! -e "$state_dir/updates/v9.8.7/escape" ] || fail "zip traversal 파일이 생성됐습니다"
+
+AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$SETUP" --update-check "$vault" > "$case_root/enabled.log"
+assert_file_contains "$state_dir/update-check.conf" 'enabled=1'
+mv "$state_dir/update-check" "$case_root/protected-cache"
+ln -s "$case_root/protected-cache" "$state_dir/update-check"
+requests_before="$(wc -l < "$case_root/curl.log")"
+KB_VAULT="$vault" AI_SESSION_KIT_STATE_DIR="$state_dir" "$BASH_BIN" "$SESSION_HOOK" > "$case_root/symlink.json"
+assert_eq "$(wc -l < "$case_root/curl.log")" "$requests_before"
+if grep -q '킷 업데이트' "$case_root/symlink.json"; then fail "symlink 상태에서 안내했습니다"; fi
+rm "$state_dir/update-check"
+mv "$case_root/protected-cache" "$state_dir/update-check"
+AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$UNINSTALL" > "$case_root/uninstall.log"
+for removed in update-check.conf update-check updates; do
+  [ ! -e "$state_dir/$removed" ] || fail "uninstall이 $removed 을 남겼습니다"
+done
 )
 
 assert_eq "$HOME" "$ORIGINAL_HOME"

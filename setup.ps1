@@ -1,11 +1,15 @@
 ﻿[CmdletBinding()]
 param(
   [Parameter(Position = 0)]
-  [string]$VaultPath
+  [string]$VaultPath,
+  [switch]$UpdateCheck,
+  [switch]$NoUpdateCheck
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'scripts\update_common.ps1')
+if ($UpdateCheck -and $NoUpdateCheck) { throw 'UpdateCheck와 NoUpdateCheck를 함께 지정할 수 없습니다.' }
 
 $StateMarker = 'ai-session-kit-state-v3'
 $PreviousStateMarker = 'ai-session-kit-state-v2'
@@ -25,6 +29,7 @@ $Skills = @(
   'session-end',
   'kb-lookup',
   'kb-routing',
+  'guided-work',
   'guided-development',
   'guided-debugging',
   'project-run-and-preview',
@@ -664,6 +669,9 @@ if ($null -ne $stateDirectoryItem -and (-not $stateDirectoryItem.PSIsContainer -
   Fail "로컬 설치 상태 경로가 안전한 폴더가 아닙니다: $stateDirectory"
 }
 [System.IO.Directory]::CreateDirectory($stateDirectory) | Out-Null
+$updateEnabled = Get-UpdateEnabled
+if ($UpdateCheck) { $updateEnabled = $true }
+if ($NoUpdateCheck) { $updateEnabled = $false }
 
 $oldVault = ''
 $previousSessionCommand = ''
@@ -874,6 +882,17 @@ try {
   [System.IO.Directory]::CreateDirectory((Join-Path $stage 'skills')) | Out-Null
   Copy-Item -LiteralPath (Join-Path $kit 'hooks\session-context.ps1') -Destination (Join-Path $stage 'hooks\session-context.ps1')
   Copy-Item -LiteralPath (Join-Path $kit 'hooks\check-pii.ps1') -Destination (Join-Path $stage 'hooks\check-pii.ps1')
+  foreach ($updateScript in @('update.ps1', 'update_common.ps1')) {
+    Copy-Item -LiteralPath (Join-Path $kit ('scripts\' + $updateScript)) -Destination (Join-Path $stage ('scripts\' + $updateScript))
+  }
+  $kitVersion = 'dev'
+  if ([IO.File]::Exists((Join-Path $kit 'VERSION'))) {
+    $kitVersion = [IO.File]::ReadAllText((Join-Path $kit 'VERSION')).Trim()
+  }
+  elseif ([IO.File]::Exists((Join-Path $kit 'package.json'))) {
+    $kitVersion = ([IO.File]::ReadAllText((Join-Path $kit 'package.json')) | ConvertFrom-Json).version
+  }
+  Write-Utf8File (Join-Path $stage 'VERSION') ($kitVersion + [Environment]::NewLine)
   Copy-Item -LiteralPath (Join-Path $kit 'scripts\kb_lint.py') -Destination (Join-Path $stage 'scripts\kb_lint.py')
   Copy-Item -LiteralPath (Join-Path $kit 'scripts\kb-lint.ps1') -Destination (Join-Path $stage 'scripts\kb-lint.ps1')
 
@@ -984,7 +1003,12 @@ try {
     }
   }
 
-  $smokeOutput = '{}' | & $SystemPowerShell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $sessionScript -VaultPath $vault -StateDirectory $stateDirectory 2>$null
+  $previousSkipUpdate = $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK
+  try {
+    $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK = '1'
+    $smokeOutput = '{}' | & $SystemPowerShell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $sessionScript -VaultPath $vault -StateDirectory $stateDirectory 2>$null
+  }
+  finally { $env:AI_SESSION_KIT_SKIP_UPDATE_CHECK = $previousSkipUpdate }
   if ([string]::IsNullOrWhiteSpace(($smokeOutput -join [Environment]::NewLine))) {
     Write-Warning "설치는 완료됐지만 SessionStart hook이 아무것도 출력하지 않았습니다: $sessionScript"
   }
@@ -1006,6 +1030,12 @@ try {
   }
 
   Write-Host ''
+  try {
+    Write-UpdateFile (Join-Path $stateDirectory 'update-check.conf') ('enabled=' + [int]$updateEnabled)
+    if ($updateEnabled) { Write-Host '· 업데이트 확인: 켜짐' }
+    else { Write-Host '· 업데이트 확인: 꺼짐' }
+  }
+  catch { Write-Warning '설치는 완료됐지만 업데이트 확인 설정을 저장하지 못했습니다.' }
   Write-Host '설치 후 확인:'
   Write-Host '- Claude: 새 세션에서 SessionStart hook이 진행 중 작업 개수만 안내합니다.'
   Write-Host '- Codex: /hooks에서 새 command hook 정의를 검토하고 trust해야 실행됩니다.'
