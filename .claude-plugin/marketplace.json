@@ -10,7 +10,7 @@
       "name": "ex-brain",
       "displayName": "ex-brain 기록 킷",
       "description": "일상과 업무 공용. \"정리해줘\"로 기록하고 \"이어서 하자\"로 이어가며, 지난 기록 검색·주간/월간 요약·한국어 글 다듬기를 포함합니다.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "source": "./",
       "strict": false,
       "skills": [
@@ -30,7 +30,7 @@
       "name": "ex-brain-dev",
       "displayName": "ex-brain 개발 도우미",
       "description": "앱·웹사이트를 만들고 고칠 때 쓰는 개발 전용 추가 스킬. ex-brain 기록 킷과 함께 설치됩니다.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "source": "./",
       "strict": false,
       "dependencies": [

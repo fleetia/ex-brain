@@ -1,5 +1,16 @@
 # ai-session-kit
 
+## 0.4.0
+
+### Minor Changes
+
+- c402913: macOS·Linux setup에 주간·월간 자동 요약을 옵트인으로 추가합니다. `--auto-summary`로 켜면 launchd·systemd·cron이 한 시간마다 지난주·지난달 요약이 있는지 확인하고, 없으면 설치된 `claude` 또는 `codex` CLI로 무인 실행해 만듭니다. 무인 실행은 사용자에게 묻지 않고 태스크 파일을 옮기거나 고치지 않으며, 결정이 필요한 항목은 요약에 `결정 필요:`로 남깁니다. CLI를 찾지 못하면 새 세션 시작 때 요약을 한 번 제안합니다. uninstall은 스케줄러 등록과 자동 요약 상태를 함께 지웁니다.
+- b841500: 태스크의 완료 여부를 파일명·폴더·`status`·체크박스가 아니라 본문의 최신 결정과 검증 결과로 판단하도록 `kb-routing`에 「완료 판정 근거」를 추가하고, session-start·session-end·weekly-summary·monthly-summary가 이 규칙을 따릅니다. session-end는 상태가 바뀐 태스크를 각각 갱신하고, lint 전에 저장한 기록의 본문과 상태가 맞는지 다시 읽어 확인합니다. vault lint는 마지막 작업일(`work-dates`, 없으면 `start`)이 2주 넘게 지난 in-progress 태스크를 `⚠ stale` 경고로 알립니다. 경고는 exit code와 세션 시작 요약에 영향을 주지 않습니다. weekly-summary는 같은 기준으로 방치 태스크를 고르고, 2주 연속 남은 건은 재개·보류·완료·중단 중 결정을 요청합니다.
+- ed9153f: Claude 앱(Customize > Plugins)과 Claude Code에서 `fleetia/ex-brain`을 plugin marketplace로 추가해 터미널 없이 설치하고 자동 업데이트를 받을 수 있게 합니다. 일상·업무 공용 `ex-brain`(기록·복원·검색·요약·글쓰기 9개 skill)과 개발 전용 `ex-brain-dev`(4개 skill)로 나눴습니다. vault가 `~/KnowledgeBase`에 없으면 현재 작업 폴더에서 찾거나 사용자 확인 뒤 새로 만들고, 파일을 남길 수 없는 채팅에서는 기록을 화면에만 보여 줍니다. 이사·여행·세금 같은 생활 일은 project·code state 없이 기록하고 제목으로 이어갑니다. 릴리스 때 marketplace version을 package.json 버전과 맞춥니다.
+- 3f931fa: 회사원의 일상 업무를 돕는 `guided-work` skill을 기록 킷에 추가합니다. 보고서·메일 초안과 회의 메모 정리를 돕고, 초안과 실제 발송을 구분하며, 메일 발송·일정 생성처럼 밖으로 나가는 일은 승인 뒤에만 합니다. 선택 문서인 `20.work/내-업무.md`에 직무·양식·말투·회사가 금지한 정보를 적어 두면 결과물에 반영합니다. session-end·session-start는 code 없는 업무 일을 기록하고 회신 대기·결정 필요 항목을 먼저 보여 주며, weekly-summary는 요청하면 팀 공유용 주간 보고 초안을 만듭니다. kb-routing에 plugin 설치에서도 지킬 민감정보 규칙을 넣었습니다.
+- 3f931fa: vault 쓰기 전 민감정보 검사를 두 단계로 나눕니다. 비밀번호·API key 같은 비밀값과 DB 접속 주소는 지금처럼 막고, 주민등록번호와 4자리씩 나눠 쓴 유효한 카드번호도 새로 막습니다. 반면 업무 기록에 흔한 이메일·전화번호·IP 주소는 쓰기를 막지 않고 경고만 보여 줍니다. 날짜 형식이 아닌 6-7자리 번호, 가린 주민등록번호, Luhn 검사를 통과하지 못하는 16자리 숫자는 검사하지 않습니다.
+- 3f931fa: `setup` 스크립트로 설치한 환경에서 세션을 시작할 때 하루 한 번 GitHub의 최신 버전 번호만 조용히 확인하는 기능을 추가했습니다. 새 버전이 있으면 AI가 대화 중에 한 번 알리고, "업데이트해줘"라고 말하면 동의를 받은 뒤 `update.sh`나 `update.ps1`로 `SHA256SUMS` 체크섬을 확인해 일치할 때만 기존 기록 폴더와 설정을 그대로 두고 업데이트합니다. 이때 사용자 기록이나 경로는 보내지 않으며, `--no-update-check`(Windows는 `-NoUpdateCheck`)로 `setup`을 다시 실행해 기능을 끌 수 있습니다. 이번 버전부터 들어가는 기능이므로 그 전 버전을 설치했다면 이번 한 번은 새 버전을 직접 받아 `setup`을 다시 실행해야 합니다.
+
 ## 0.3.0
 
 ### Minor Changes
