@@ -37,6 +37,8 @@ dirty working tree처럼 현재 checkout에만 변경이 남아 있다면 새 �
 
 > 기록은 남겼지만 수정한 코드는 아직 현재 checkout에만 있습니다. 이 작업 화면과 checkout을 유지하고, 새 대화도 같은 checkout에서 열 때만 그대로 이어갈 수 있어요.
 
+튜토리얼 연습 중이면(사용자가 [튜토리얼](../session-start/references/tutorial.md) 1단계를 마치고 "정리해줘"라고 했으면) 그 문서의 2단계 규칙도 함께 따른다.
+
 ## Safety
 
 - 명시 요청을 받았거나 제안에 동의한 뒤에는 저장 여부를 중간에 다시 묻지 말고 끝까지 진행한다.

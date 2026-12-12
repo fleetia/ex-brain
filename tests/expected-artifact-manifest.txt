@@ -36,6 +36,7 @@ skills/monthly-summary/SKILL.md
 skills/project-run-and-preview/SKILL.md
 skills/session-end/SKILL.md
 skills/session-start/SKILL.md
+skills/session-start/references/tutorial.md
 skills/task-doc-writing/SKILL.md
 skills/weekly-summary/SKILL.md
 uninstall.ps1
