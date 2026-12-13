@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Shared auto-summary state and scheduler helpers (Bash 3.2).
+# SUMMARY_* variables are read by the scripts that source this file.
+# shellcheck disable=SC2034
 
 summary_safe_file() {
   [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }

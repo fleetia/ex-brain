@@ -17,6 +17,39 @@ jobs:
       - name: Check release artifacts
         run: bash tests/check-release.sh
 
+  shell-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lint shell scripts (shellcheck)
+        run: |
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 shellcheck -x -S warning
+
+  powershell-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lint PowerShell scripts (PSScriptAnalyzer)
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          }
+          Import-Module PSScriptAnalyzer
+          "PSScriptAnalyzer $((Get-Module PSScriptAnalyzer).Version)"
+          $files = git ls-files '*.ps1' '*.psm1' '*.psd1'
+          $results = $files | ForEach-Object {
+            Invoke-ScriptAnalyzer -Path $_ -Settings ./.github/PSScriptAnalyzerSettings.psd1
+          }
+          $results | Format-Table -AutoSize ScriptName, Line, Severity, RuleName, Message | Out-String -Width 4096
+          if ($results) {
+            Write-Error "PSScriptAnalyzer found $(@($results).Count) issue(s)."
+            exit 1
+          }
+
   macos-native:
     runs-on: macos-latest
     steps:
@@ -44,7 +77,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [release-checks, macos-native, windows-native]
+    needs: [release-checks, shell-lint, powershell-lint, macos-native, windows-native]
     runs-on: ubuntu-latest
     concurrency: ${{ github.workflow }}-${{ github.ref }}
     permissions:
