@@ -120,7 +120,7 @@ function Get-UpdateContext {
     if (($now - $last) -ge 86400 -or $last -eq 0) {
         Write-UpdateFile $checked ([string]$now)
         if ($env:AI_SESSION_KIT_UPDATE_SYNC -eq '1') {
-            try { Update-ReleaseCache } catch { }
+            try { Update-ReleaseCache } catch { Write-Verbose "Update check skipped: $_" }
         }
         else {
             $scriptPath = (Join-Path $StateDirectory 'runtime\scripts\update.ps1').Replace("'", "''")

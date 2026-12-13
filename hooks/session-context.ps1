@@ -162,7 +162,7 @@ function Test-IsArchivedDocument {
     $reader = $null
     try {
         $reader = [System.IO.File]::OpenText($Path)
-        while (($line = $reader.ReadLine()) -ne $null) {
+        while ($null -ne ($line = $reader.ReadLine())) {
             if ($line -match '^status:\s*archived(?:\s|$)') {
                 return $true
             }
@@ -368,7 +368,7 @@ $lintLine
         $updateNotice = Get-UpdateContext
         if (-not [string]::IsNullOrEmpty($updateNotice)) { $context += "`n`n## 킷 업데이트`n$updateNotice" }
     }
-    catch { }
+    catch { Write-Verbose "Update notice skipped: $_" }
 
     $output = [ordered]@{
         hookSpecificOutput = [ordered]@{

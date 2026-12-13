@@ -948,7 +948,7 @@ function Invoke-InspectPatch {
     $reader = New-Object System.IO.StringReader($Patch)
     $lineCount = 0
     try {
-        while (($line = $reader.ReadLine()) -ne $null) {
+        while ($null -ne ($line = $reader.ReadLine())) {
             $lineCount += 1
             if ($lineCount -gt 20000 -or $line.Length -gt 262144) {
                 Stop-WithFailure -Message 'PII guard blocked an apply_patch payload with unsafe line structure.'

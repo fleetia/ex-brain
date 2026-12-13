@@ -414,8 +414,6 @@ function Quote-BashArgument {
 function New-HookCommand {
   param(
     [string]$ScriptPath,
-    [string]$Vault,
-    [string]$StateDirectory,
     [ValidateSet('PowerShell', 'Windows')]
     [string]$Style
   )
@@ -922,10 +920,10 @@ try {
 
   $sessionScript = Join-Path $runtimeDirectory 'hooks\session-context.ps1'
   $piiScript = Join-Path $runtimeDirectory 'hooks\check-pii.ps1'
-  $sessionCommand = New-HookCommand $sessionScript $vault $stateDirectory 'PowerShell'
-  $piiCommand = New-HookCommand $piiScript $vault $stateDirectory 'PowerShell'
-  $sessionWindowsCommand = New-HookCommand $sessionScript $vault $stateDirectory 'Windows'
-  $piiWindowsCommand = New-HookCommand $piiScript $vault $stateDirectory 'Windows'
+  $sessionCommand = New-HookCommand $sessionScript 'PowerShell'
+  $piiCommand = New-HookCommand $piiScript 'PowerShell'
+  $sessionWindowsCommand = New-HookCommand $sessionScript 'Windows'
+  $piiWindowsCommand = New-HookCommand $piiScript 'Windows'
 
   $legacySessionBare = ''
   $legacyPiiBare = ''
@@ -942,8 +940,8 @@ try {
 
   $claudeConfig = Configure-Hooks $claudeSettings 'startup|resume|clear|compact' 'Write|Edit' $sessionCommand $piiCommand $sessionWindowsCommand $piiWindowsCommand $ownedSessionCommands $ownedPiiCommands $true $false
   $codexConfig = Configure-Hooks $codexHooks 'startup|resume|clear|compact' 'apply_patch|Edit|Write' $sessionCommand $piiCommand $sessionWindowsCommand $piiWindowsCommand $ownedSessionCommands $ownedPiiCommands $false $true
-  $claudeBackup = Write-ConfigAtomically $claudeSettings $claudeConfig
-  $codexBackup = Write-ConfigAtomically $codexHooks $codexConfig
+  $null = Write-ConfigAtomically $claudeSettings $claudeConfig
+  $null = Write-ConfigAtomically $codexHooks $codexConfig
 
   if (-not (Test-HookInstallation $claudeSettings $sessionCommand $piiCommand $sessionWindowsCommand $piiWindowsCommand $true $false)) {
     Fail "Claude hook 검증 실패: $claudeSettings"
