@@ -10,7 +10,7 @@
       "name": "ex-brain",
       "displayName": "ex-brain 기록 킷",
       "description": "처음이라면 이것 하나만 추가하세요. 여러 번에 나눠 하는 일을 기억해 두었다가 이어 줍니다. 설치 뒤 새 대화에서 \"튜토리얼 해줘\"라고 보내 보세요.",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "source": "./",
       "strict": false,
       "skills": [
@@ -30,7 +30,7 @@
       "name": "ex-brain-dev",
       "displayName": "ex-brain 개발 도우미",
       "description": "앱이나 웹사이트를 직접 만들 때만 필요합니다. 처음이라면 건너뛰어도 됩니다. ex-brain 기록 킷과 함께 설치됩니다.",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "source": "./",
       "strict": false,
       "dependencies": [
