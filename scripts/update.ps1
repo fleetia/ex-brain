@@ -12,7 +12,7 @@ if ([string]::IsNullOrWhiteSpace($StateDirectory)) {
     $StateDirectory = Join-Path $userHome '.ai-session-kit'
 }
 if ($Check) {
-    try { Update-ReleaseCache } catch { }
+    try { Update-ReleaseCache } catch { Write-Verbose "Update check skipped: $_" }
     exit 0
 }
 

@@ -509,6 +509,7 @@ if ! printf '%s' "$input" | jq -e '
   exit 2
 fi
 
+tool_name='' file_path=''  # set by json_string through printf -v
 json_string '.tool_name' tool_name || parser_failure
 json_string '(.cwd // "")' cwd || parser_failure
 if [ -z "$cwd" ]; then

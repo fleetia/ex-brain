@@ -11,22 +11,6 @@ $StateSkillsMarker = 'ai-session-kit-owned-skills-v1'
 $RuntimeMarker = '.ai-session-kit-runtime'
 $RuntimeMarkerContent = 'ai-session-kit-runtime-v2'
 $LegacyRuntimeMarkerContent = 'ai-session-kit-runtime-v1'
-$Skills = @(
-  'session-start',
-  'session-end',
-  'kb-lookup',
-  'kb-routing',
-  'guided-work',
-  'guided-development',
-  'guided-debugging',
-  'project-run-and-preview',
-  'change-verification',
-  'humanize-ko',
-  'cognitive-rhythm-writing',
-  'task-doc-writing',
-  'weekly-summary',
-  'monthly-summary'
-)
 $LegacyStateSkills = @(
   'session-start',
   'session-end',

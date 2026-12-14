@@ -640,9 +640,9 @@ configure_hooks() {
       fail "유효한 JSON hook 설정이 아니어서 보존했습니다: $file"
       return 1
     fi
-    input_mode=file
+    input_mode='file'
   else
-    input_mode=null
+    input_mode='null'
   fi
 
   if ! tmp="$(mktemp "$(dirname "$file")/.hooks.XXXXXX")"; then
