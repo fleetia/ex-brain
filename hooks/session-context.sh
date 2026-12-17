@@ -115,12 +115,12 @@ todo_deadlines() {
   local dir="$VAULT/00.memory/tasks/todo" today through
   [ -d "$dir" ] && [ ! -L "$VAULT/00.memory" ] && [ ! -L "$VAULT/00.memory/tasks" ] &&
     [ ! -L "$dir" ] || return 0
-  today="$(date +%F)" || return 0
-  through="$(date -j -v+3d -f '%Y-%m-%d' "$today" +%F 2>/dev/null ||
-    date -d "$today +3 days" +%F 2>/dev/null)" || return 0
+  today="$(date +%Y-%m-%d)" || return 0
+  through="$(date -j -v+3d -f '%Y-%m-%d' "$today" +%Y-%m-%d 2>/dev/null ||
+    date -d "$today +3 days" +%Y-%m-%d 2>/dev/null)" || return 0
 
   # One awk per batch, not a date subprocess per todo. BSD awk has no mktime().
-  find "$dir" -maxdepth 1 -type f -name '*.md' -exec awk -v today="$today" -v through="$through" '
+  find "$dir" -maxdepth 1 -type f -name '*.md' -exec awk -v bom=$'\357\273\277' -v today="$today" -v through="$through" '
     function valid_date(s, y, m, d, limit) {
       if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
       y = substr(s, 1, 4) + 0; m = substr(s, 6, 2) + 0; d = substr(s, 9) + 0
@@ -128,7 +128,7 @@ todo_deadlines() {
       return y > 0 && m >= 1 && m <= 12 && d >= 1 && d <= limit
     }
     FNR == 1 {
-      sub(/^\357\273\277/, "")
+      if (index($0, bom) == 1) $0 = substr($0, length(bom) + 1)
       reading = ($0 ~ /^---\r?$/); statuses = dates = 0; status = due = ""
       next
     }

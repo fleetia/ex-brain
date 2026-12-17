@@ -35,7 +35,7 @@ class TodoDeadlineTests(unittest.TestCase):
                                         AI_SESSION_KIT_SKIP_UPDATE_CHECK="1",
                                         AI_SESSION_KIT_SKIP_SUMMARY_NUDGE="1"))
             self.assertNotIn("DO_NOT_PRINT", result.stdout + result.stderr)
-            yield json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+            yield command[0], json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
     def todo(self, name, fields):
         path = self.todos / f"DO_NOT_PRINT-{name}.md"
@@ -47,8 +47,8 @@ class TodoDeadlineTests(unittest.TestCase):
             self.todo(offset, f"status: todo\ndue: {self.today + timedelta(days=offset)}")
         quoted = self.todo("bom", f'status: "todo"\ndue: "{self.today}"')
         quoted.write_bytes(b"\xef\xbb\xbf" + quoted.read_bytes().replace(b"\n", b"\r\n"))
-        for context in self.contexts():
-            self.assertEqual(context.count("기한 지난 할 일 1개, 3일 안 4개"), 1)
+        for hook, context in self.contexts():
+            self.assertEqual(context.count("기한 지난 할 일 1개, 3일 안 4개"), 1, (hook, context.split("## 할 일 기한")[-1][:80]))
             self.assertIn("새 대화 첫 응답에만", context)
 
     def test_missing_invalid_closed_or_body_dates_do_not_trigger(self):
@@ -62,6 +62,6 @@ class TodoDeadlineTests(unittest.TestCase):
         other = self.vault / "other.md"
         other.write_text(f"---\nstatus: todo\ndue: {self.today}\n---\n")
         (self.todos / "link.md").symlink_to(other)
-        for context in self.contexts():
-            self.assertNotIn("기한 지난 할 일", context)
+        for hook, context in self.contexts():
+            self.assertNotIn("기한 지난 할 일", context, hook)
             self.assertIn("진행 중 태스크", context)
