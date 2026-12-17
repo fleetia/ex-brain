@@ -868,7 +868,7 @@ fi
 cat <<'DONE'
 
 설치 후 확인:
-- Claude: 새 세션에서 SessionStart hook이 진행 중 작업 개수만 안내합니다.
+- Claude: 새 세션에서 SessionStart hook이 진행 중 작업과 마감 할 일 개수를 안내합니다.
 - Codex: /hooks에서 새 command hook 정의를 검토하고 trust해야 실행됩니다. vault를 옮겨 재설치하면 command가 바뀌므로 다시 trust하세요.
 - 세션 기록은 자동 저장되지 않습니다. 직접 "세션 종료해줘"라고 말하거나, AI가 안전하게 끊을 수 있는 지점에서 정리를 제안하면 동의하세요.
 - 이전 설치의 vault/_kit은 자동 삭제하지 않지만 더 이상 실행하거나 global skill로 연결하지 않습니다.
