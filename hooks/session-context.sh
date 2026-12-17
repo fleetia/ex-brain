@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SessionStart hook: vault 상태와 문서 개수만 context로 주입한다.
+# SessionStart hook: vault 상태와 문서·기한 개수만 context로 주입한다.
 
 set -u
 
@@ -109,6 +109,57 @@ code·command·path·identifier·frontmatter·인용문은 원문을 보존할 �
 ## Vault 상태
 ${lint_line:-(lint 미실행 — session-end skill 실행 시 갱신)}
 인덱스: 10.notes/INDEX.md · 20.work/INDEX.md · 진입점: CLAUDE.md · AGENTS.md"
+
+# Only numbers leave this parser. Never put filenames or vault text in a startup prompt.
+todo_deadlines() {
+  local dir="$VAULT/00.memory/tasks/todo" today through
+  [ -d "$dir" ] && [ ! -L "$VAULT/00.memory" ] && [ ! -L "$VAULT/00.memory/tasks" ] &&
+    [ ! -L "$dir" ] || return 0
+  today="$(date +%Y-%m-%d)" || return 0
+  through="$(date -j -v+3d -f '%Y-%m-%d' "$today" +%Y-%m-%d 2>/dev/null ||
+    date -d "$today +3 days" +%Y-%m-%d 2>/dev/null)" || return 0
+
+  # One awk per batch, not a date subprocess per todo. BSD awk has no mktime().
+  find "$dir" -maxdepth 1 -type f -name '*.md' -exec awk -v bom=$'\357\273\277' -v today="$today" -v through="$through" '
+    function valid_date(s, y, m, d, limit) {
+      if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
+      y = substr(s, 1, 4) + 0; m = substr(s, 6, 2) + 0; d = substr(s, 9) + 0
+      limit = m == 2 ? 28 + (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) : (m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 31)
+      return y > 0 && m >= 1 && m <= 12 && d >= 1 && d <= limit
+    }
+    FNR == 1 {
+      if (index($0, bom) == 1) $0 = substr($0, length(bom) + 1)
+      reading = ($0 ~ /^---\r?$/); statuses = dates = 0; status = due = ""
+      next
+    }
+    !reading { next }
+    { sub(/[ \t\r]+$/, "") }
+    /^---$/ {
+      reading = 0
+      if (statuses == 1 && status == "todo" && dates == 1 && valid_date(due)) {
+        if (due < today) late++
+        else if (due <= through) soon++
+      }
+      next
+    }
+    /^(status|due):/ {
+      key = $0; sub(/:.*/, "", key); sub(/^[^:]+:[ \t]*/, "")
+      if (/^".*"$/ || /^\047.*\047$/) $0 = substr($0, 2, length($0) - 2)
+      if (key == "status") { status = $0; statuses++ } else { due = $0; dates++ }
+    }
+    END { print late + 0, soon + 0 }
+  ' {} + 2>/dev/null | awk '{ late += $1; soon += $2 }
+    END { if (late + soon) printf "기한 지난 할 일 %d개, 3일 안 %d개", late, soon }'
+}
+
+deadlines="$(todo_deadlines)"
+if [ -n "$deadlines" ]; then
+  context="$context
+
+## 할 일 기한 (vault 전체)
+$deadlines
+새 대화 첫 응답에만 session-start skill의 기한 알림 절차를 적용할 것. 현재 project 범위를 확인한 뒤 해당 할 일만 제목과 기한을 알리고, 다른 project의 제목·파일명은 노출하지 말 것."
+fi
 
 summary_nudges() {
   [ "${AI_SESSION_KIT_SKIP_SUMMARY_NUDGE:-0}" != 1 ] || return 0

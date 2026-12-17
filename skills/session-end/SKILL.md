@@ -84,6 +84,7 @@ project: "{개발 작업일 때 canonical project key}"
 source-revision: "git:{Git full object id; code·config를 다룬 세션에서 HEAD가 있을 때}"
 working-copy-state: clean | uncommitted | unknown
 start: YYYY-MM-DD
+due: YYYY-MM-DD
 end: YYYY-MM-DD
 tags: [{관련 태그}]
 work-dates: [YYYY-MM-DD]
@@ -105,6 +106,7 @@ work-dates: [YYYY-MM-DD]
 - {시도, 실패, 번복, 결정 과정}
 ```
 
+- `due`는 `todo/` 할 일의 선택 필드다. 기기 현지 달력 기준으로 확정된 기한만 쓰고 `## 미완료`와 일치시킨다. 미정·불명확하면 새 날짜를 추정하지 않는다. 기존 기한은 변경이 확인된 경우에만 고치고, 기한을 취소하면 필드를 지운다. 회의에서 정한 아직 착수하지 않은 일은 `status: todo`로 `todo/`에 둔다.
 - 값이 없는 섹션과 frontmatter 필드는 생략한다. 구현·파일 변경처럼 검증 대상이 있는 세션에서 검증을 실행하지 못했다면 `## 검증`을 생략하지 말고 무엇을 확인하지 못했는지 남긴다.
 - Git repository의 code·config를 다룬 세션에서는 `working-copy-state`를 매번 최신 값으로 덮어쓴다. `HEAD`가 있으면 `source-revision`도 기록한다. 아직 첫 commit이 없어 `HEAD`가 없지만 status는 확인할 수 있으면 `source-revision`만 생략하고 실제 상태를 `uncommitted`로 기록한다. status 자체를 확인할 수 없을 때만 `working-copy-state: unknown`과 이유를 남긴다.
 - `working-copy-state: uncommitted`이면 `## 작업 사본`을 생략하지 않는다. 전체 dirty file을 이번 task의 결과로 추정하지 말고, 이번 task와 관련된 repository-relative path만 staged·unstaged·untracked로 구분한다. 관련 없는 기존 변경은 별도로 존재 여부만 알리고 task 결과에 포함하지 않는다. 이 기록만으로 다른 checkout에 code가 복사되거나 working copy가 동일해졌다고 증명할 수 없으므로, original checkout을 유지하고 다음 세션에서 사용자가 같은 checkout임을 확인해야 이어갈 수 있다고 명시한다.
