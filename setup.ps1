@@ -1035,7 +1035,7 @@ try {
   }
   catch { Write-Warning '설치는 완료됐지만 업데이트 확인 설정을 저장하지 못했습니다.' }
   Write-Host '설치 후 확인:'
-  Write-Host '- Claude: 새 세션에서 SessionStart hook이 진행 중 작업 개수만 안내합니다.'
+  Write-Host '- Claude: 새 세션에서 SessionStart hook이 진행 중 작업과 마감 할 일 개수를 안내합니다.'
   Write-Host '- Codex: /hooks에서 새 command hook 정의를 검토하고 trust해야 실행됩니다.'
   Write-Host '- 세션 기록은 자동 저장되지 않습니다. 직접 "세션 종료해줘"라고 말하거나, AI가 안전하게 끊을 수 있는 지점에서 정리를 제안하면 동의하세요.'
 }

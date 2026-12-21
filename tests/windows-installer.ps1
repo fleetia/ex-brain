@@ -516,10 +516,24 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
     [System.IO.File]::WriteAllText((Join-Path $noteDirectory 'customer-private.person@corp.invalid.md'), 'safe', $utf8NoBom)
     [System.IO.File]::WriteAllText((Join-Path $noteDirectory 'archived.md'), "---`nstatus: archived`n---", $utf8NoBom)
 
+    $todoDirectory = Join-Path $vaultA '00.memory\tasks\todo'
+    [void][IO.Directory]::CreateDirectory($todoDirectory)
+    $today = [datetime]::Today
+    foreach ($offset in @(-1, 0, 3, 4)) {
+        $due = $today.AddDays($offset).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+        [IO.File]::WriteAllText((Join-Path $todoDirectory "hidden-$offset.md"),
+            "---`r`nstatus: todo`r`ntitle: INTERNAL_TITLE`r`ndue: $due`r`n---`r`n", $utf8NoBom)
+    }
+    [IO.File]::WriteAllText((Join-Path $todoDirectory 'legacy.md'), "---`nstatus: todo`n---`ndue: 2000-01-01", $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $todoDirectory 'done.md'), "---`nstatus: done`ndue: 2000-01-01`n---", $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $todoDirectory 'invalid.md'), "---`nstatus: todo`ndue: 2001-02-29`n---", $utf8NoBom)
+
     $sessionFromClaudeCommand = Invoke-PowerShellHookCommand -Command ([string]$claudeSessionHandlers[0].command) -InputText '{}'
     Assert-True ($sessionFromClaudeCommand.Status -eq 0) ('Claude PowerShell hook command 실패: ' + $sessionFromClaudeCommand.Stderr)
     $sessionJson = $sessionFromClaudeCommand.Stdout | ConvertFrom-Json
     $context = [string]$sessionJson.hookSpecificOutput.additionalContext
+    Assert-True ($context.Contains('기한 지난 할 일 1개, 3일 안 2개')) 'SessionStart 기한 집계 경계값 오류'
+    Assert-True (-not $context.Contains('INTERNAL_TITLE') -and -not $context.Contains('hidden-')) 'SessionStart가 할 일 제목이나 파일명을 노출했습니다.'
     Assert-True ($context.Contains('진행 중 태스크: 1건')) 'SessionStart가 진행 중 task count를 주입하지 않았습니다.'
     Assert-True ($context.Contains('current project를 확인한 뒤 matching task만 조회')) 'SessionStart project 격리 안내가 없습니다.'
     Assert-True (-not $context.Contains('260819_windows-task.md')) 'SessionStart가 project 확인 전에 task filename을 노출했습니다.'

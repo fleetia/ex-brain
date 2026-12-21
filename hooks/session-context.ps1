@@ -1,4 +1,4 @@
-﻿# SessionStart hook: inject only vault counts and health state as context.
+﻿# SessionStart hook: inject only vault counts, deadline totals and health state as context.
 
 [CmdletBinding()]
 param(
@@ -177,6 +177,56 @@ function Test-IsArchivedDocument {
         if ($null -ne $reader) {
             $reader.Dispose()
         }
+    }
+}
+
+# Collect counts only. Project identity must be checked before reading out titles.
+function Get-TodoDeadlineSummary {
+    param([string]$VaultRoot)
+
+    $directory = Join-Path $VaultRoot '00.memory\tasks\todo'
+    if (-not (Test-Path -LiteralPath $directory -PathType Container) -or
+        (Test-HasReparsePointBelowRoot -Path $directory -Root $VaultRoot)) { return }
+
+    $today = [datetime]::Today
+    $through = $today.AddDays(3)
+    $late = 0
+    $soon = 0
+    foreach ($file in (Get-ChildItem -LiteralPath $directory -File -Force -Filter '*.md')) {
+        if (Test-IsReparsePoint -Item $file) { continue }
+        try {
+            $fields = @{}
+            $first = $true
+            $closed = $false
+            foreach ($line in [IO.File]::ReadLines($file.FullName)) {
+                if ($first) {
+                    if ($line -cne '---') { break }
+                    $first = $false
+                    continue
+                }
+                if ($line -cmatch '^---[ \t]*$') { $closed = $true; break }
+                if ($line -cnotmatch '^(status|due):[ \t]*(.*?)[ \t]*$') { continue }
+                $key = $Matches[1]
+                $value = $Matches[2]
+                if ($fields.ContainsKey($key)) { break }
+                if ($value -cmatch '^"(.*)"$|^''(.*)''$') { $value = $value.Substring(1, $value.Length - 2) }
+                $fields[$key] = $value
+            }
+            if (-not $closed -or $fields['status'] -cne 'todo') { continue }
+            $due = [datetime]::MinValue
+            if (-not [datetime]::TryParseExact([string]$fields['due'], 'yyyy-MM-dd',
+                [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$due)) { continue }
+            if ($due -lt $today) { $late++ }
+            elseif ($due -le $through) { $soon++ }
+        }
+        catch { continue }
+    }
+    if ($late + $soon -gt 0) {
+        return @"
+## 할 일 기한 (vault 전체)
+기한 지난 할 일 ${late}개, 3일 안 ${soon}개
+새 대화 첫 응답에만 session-start skill의 기한 알림 절차를 적용할 것. 현재 project 범위를 확인한 뒤 해당 할 일만 제목과 기한을 알리고, 다른 project의 제목·파일명은 노출하지 말 것.
+"@
     }
 }
 
@@ -362,6 +412,12 @@ code·command·path·identifier·frontmatter·인용문은 원문을 보존할 �
 $lintLine
 인덱스: 10.notes/INDEX.md · 20.work/INDEX.md · 진입점: CLAUDE.md · AGENTS.md
 "@
+
+    try {
+        $deadlines = Get-TodoDeadlineSummary -VaultRoot $vaultRoot
+        if ($deadlines) { $context += "`n`n$deadlines" }
+    }
+    catch { Write-Verbose 'Todo deadline summary unavailable.' }
 
     try {
         . (Join-Path $PSScriptRoot '..\scripts\update_common.ps1')
