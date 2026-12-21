@@ -4,6 +4,7 @@
 
 사용:
     python3 kb_lint.py [vault경로] [--check]
+    python3 kb_lint.py vault경로 --list-in-progress  # 읽기 전용 목록(JSON)
 
 vault 경로를 생략하면 스크립트 위치({vault}/_kit/scripts/) 기준으로 자동 인식.
 --check: 문제가 있으면 exit code 1 (자동화용). 없으면 항상 0.
@@ -13,6 +14,7 @@ lint-latest.txt에 남긴다 (세션 시작 훅이 주입).
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -342,7 +344,82 @@ def check_active_links_to_archived(vault: Path) -> list[str]:
     return errors
 
 
+def overview_scalar(frontmatter: str, key: str) -> str | None:
+    values = re.findall(rf"^{key}:[ \t]*([^\r\n]*)$", frontmatter, re.MULTILINE)
+    if len(values) != 1:
+        return None
+    value = values[0].strip()
+    if len(value) > 1 and value[0] == value[-1] and value[0] in {'"', "'"}:
+        value = value[1:-1].strip()
+    return value or None
+
+
+def progress_overview(vault: Path, today: date) -> list[dict]:
+    """Only immediate records; do not run a vault lint, resolve links, or write state."""
+    directory = vault
+    for part in ("00.memory", "tasks", "in-progress"):
+        directory = directory / part
+        if directory.is_symlink():
+            raise ValueError("기록 폴더의 링크를 따라가지 않습니다.")
+    if not directory.is_dir():
+        raise ValueError("진행 중 기록 폴더를 찾지 못했습니다.")
+
+    items = []
+    for path in directory.glob("*.md"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8-sig")
+        fm = FRONTMATTER_RE.match(text)
+        if not fm:
+            continue
+        if overview_scalar(fm[1], "status") != "in-progress":
+            continue
+        title = overview_scalar(fm[1], "title")
+        last = last_work_date(text)
+        pending = None
+        in_pending = False
+        fence = ""
+        for line in text[fm.end():].splitlines():
+            trimmed = line.strip()
+            if fence:
+                if re.fullmatch(re.escape(fence[0]) + "{%d,}" % len(fence), trimmed):
+                    fence = ""
+                continue
+            opening = re.match(r"^(`{3,}|~{3,})", trimmed)
+            if opening:
+                fence = opening[1]
+                continue
+            if re.match(r"^#{1,2}(?:\s|$)", line):
+                in_pending = trimmed == "## 미완료"
+                continue
+            if in_pending:
+                item = re.match(r"^\s*(?:[-*+]|\d+[.)])\s+(.+?)\s*$", line)
+                candidate = item[1] if item else trimmed
+                if not candidate or candidate.startswith(("#", ">", "<", "|")) or re.match(r"^\[[xX]\](?:\s|$)", candidate):
+                    continue
+                candidate = re.sub(r"^\[ \]\s*", "", candidate).strip()
+                if candidate:
+                    pending = candidate
+                    break
+        row = dict(title=title, last_work=last.isoformat() if last else None,
+                   next_step=pending, stale=bool(last and (today - last).days > 14))
+        items.append((-path.stat().st_mtime_ns, title or "", path.name, row))
+    return [entry[-1] for entry in sorted(items, key=lambda entry: entry[:3])]
+
+
 def main() -> int:
+    if "--list-in-progress" in sys.argv[1:]:
+        args = [arg for arg in sys.argv[1:] if arg != "--list-in-progress"]
+        if len(args) != 1 or args[0].startswith("-"):
+            print("사용: kb_lint.py vault경로 --list-in-progress", file=sys.stderr)
+            return 2
+        try:
+            rows = progress_overview(Path(args[0]).expanduser(), date.today())
+        except (OSError, ValueError):
+            print("진행 중 기록을 안전하게 읽을 수 없습니다.", file=sys.stderr)
+            return 1
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0
     try:
         vault = resolve_vault(sys.argv)
     except ValueError as error:
