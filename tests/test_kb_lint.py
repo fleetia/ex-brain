@@ -3,8 +3,10 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -154,6 +156,62 @@ class KnowledgeBaseLintTest(unittest.TestCase):
 
         self.assertTrue(any(error.startswith("missing-status:") for error in errors))
         self.assertTrue(any(error.startswith("invalid-status:") for error in errors))
+
+    def test_all_progress_is_sorted_by_mtime_but_age_uses_work_dates(self) -> None:
+        work = self.vault / KB_LINT.TASKS_DIR / "in-progress"
+        for name, project, dates, mtime in (
+            ("B", "one", "work-dates: [2026-06-07]", 10),
+            ("C", "", "work-dates: [2026-02-31]\nstart: 2026-06-08", 20),
+            ("A", "two", "work-dates:\n  - 2026-06-06\n  - 2026-06-01", 30),
+            ("D", "", "start: invalid", 1),
+        ):
+            path = work / (name + ".md")
+            path.write_text(
+                f"---\ntitle: '{name}'\nstatus: in-progress\nproject: '{project}'\n{dates}\n---\n"
+                "## 미완료\n- [x] done\n~~~\n- ignored example\n~~~\n- [ ] next step\n"
+                "## 과정 노트\n- private body\n", encoding="utf-8-sig",
+            )
+            os.utime(path, (mtime, mtime))
+        rows = KB_LINT.progress_overview(self.vault, date(2026, 6, 21))
+        self.assertEqual(
+            [(x["title"], x["last_work"], x["stale"]) for x in rows],
+            [("A", "2026-06-06", True), ("C", "2026-06-08", False),
+             ("B", "2026-06-07", False), ("D", None, False)],
+        )
+        self.assertEqual([row["next_step"] for row in rows], ["next step"] * 4)
+
+    def test_explicit_overview_entrypoint_only_reads_in_progress_records(self) -> None:
+        work = self.vault / KB_LINT.TASKS_DIR / "in-progress"
+        only = work / "unrelated-filename.md"
+        only.write_text("---\ntitle:\nstatus: in-progress\n---\n## 미완료\n- [x] closed\n",
+                        encoding="utf-8")
+        (work / "moved.md").write_text("---\nstatus: done\n---\n", encoding="utf-8")
+        (work / "conflicting.md").write_text("---\nstatus: in-progress\nstatus: todo\n---\n",
+                                              encoding="utf-8")
+        other = self.vault / "90.private" / "private.md"
+        other.write_text("---\ntitle: do not include\nstatus: in-progress\n---\n", encoding="utf-8")
+        (work / "link.md").symlink_to(other)
+        state_dir = Path(self.temporary_directory.name) / "state"
+        state_dir.mkdir()
+        state = state_dir / "lint-latest.txt"
+        state.write_text("unchanged", encoding="utf-8")
+        snapshot = {p.name: p.lstat().st_mtime_ns for p in work.iterdir()}
+        cmd = [sys.executable, str(ROOT / "scripts/kb_lint.py"), str(self.vault), "--list-in-progress"]
+        run = subprocess.run(cmd, capture_output=True, text=True, check=True,
+                             env={**os.environ, "AI_SESSION_KIT_STATE_DIR": str(state_dir)})
+        self.assertEqual(json.loads(run.stdout),
+                         [{"title": None, "last_work": None, "next_step": None, "stale": False}])
+        self.assertEqual(snapshot, {p.name: p.lstat().st_mtime_ns for p in work.iterdir()})
+        self.assertEqual(state.read_text(encoding="utf-8"), "unchanged")
+        only.unlink()
+        self.assertEqual(KB_LINT.progress_overview(self.vault, date.today()), [])
+
+    def test_linked_overview_folder_is_not_followed(self) -> None:
+        work = self.vault / KB_LINT.TASKS_DIR / "in-progress"
+        work.rename(work.with_name("real"))
+        work.symlink_to(self.vault / "90.private", target_is_directory=True)
+        with self.assertRaises(ValueError):
+            KB_LINT.progress_overview(self.vault, date.today())
 
     def test_stale_task_uses_latest_inline_work_date(self) -> None:
         task = self.vault / KB_LINT.TASKS_DIR / "in-progress" / "task.md"
