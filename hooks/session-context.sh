@@ -161,6 +161,51 @@ $deadlines
 새 대화 첫 응답에만 session-start skill의 기한 알림 절차를 적용할 것. 현재 project 범위를 확인한 뒤 해당 할 일만 제목과 기한을 알리고, 다른 project의 제목·파일명은 노출하지 말 것."
 fi
 
+# Read active task notes only. Never return paths or note text to the model.
+reply_wait_count() {
+  local dir="$VAULT/00.memory/tasks/in-progress" cutoff
+  [ -d "$dir" ] && [ ! -L "$VAULT/00.memory" ] && [ ! -L "$VAULT/00.memory/tasks" ] &&
+    [ ! -L "$dir" ] || return 0
+  cutoff="$(date -v-3d +%Y-%m-%d 2>/dev/null || date -d '3 days ago' +%Y-%m-%d)" || return 0
+  find "$dir" -maxdepth 1 -type f -name '*.md' -exec awk -v cutoff="$cutoff" -v bom=$'\357\273\277' '
+    FNR == 1 {
+      if (index($0, bom) == 1) $0 = substr($0, length(bom)+1)
+      header = ($0 ~ /^---\r?$/); active = section = statuses = 0; fence = ""; next
+    }
+    { sub(/[ \t\r]+$/, "") }
+    header {
+      if ($0 == "---") { header=0; active=(statuses==1 && good); next }
+      if (/^status:/) { statuses++; good=($0 ~ /^status:[ \t]*(in-progress|"in-progress"|\047in-progress\047)$/) }
+      next
+    }
+    !active { next }
+    /^ *(```|~~~)/ {
+      marker=$0; sub(/^ */, "", marker); if (substr(marker,1,1)=="~") sub(/[^~].*$/, "", marker); else sub(/[^`].*$/, "", marker)
+      if (!length(fence)) fence=marker
+      else if (index(marker,fence)==1 && $0 ~ /^ *(`+|~+)$/) fence=""
+      next
+    }
+    length(fence) { next }
+    /^##?[ \t]+/ { section=($0=="## 미완료"); next }
+    section && /^(- (\[ \] )?)?회신 대기\(/ {
+      sub(/^(- (\[ \] )?)?회신 대기\(/, "")
+      if ($0 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\):[ \t]*[^ \t]/) next
+      stamp=substr($0,1,10); y=substr(stamp,1,4)+0; m=substr(stamp,6,2)+0; d=substr(stamp,9,2)+0
+      maxd=(m==2 ? 28+(y%4==0 && (y%100!=0 || y%400==0)) : (m==4 || m==6 || m==9 || m==11 ? 30 : 31))
+      if (y>0 && m>=1 && m<=12 && d>=1 && d<=maxd && stamp<cutoff) n++
+    }
+    END { print n+0 }
+  ' {} + 2>/dev/null | awk '{ n+=$1 } END { if (n) print n }'
+}
+
+waits="$(reply_wait_count)"
+if [ -n "$waits" ]; then
+  context="$context
+
+## 오래된 회신 대기 (vault 전체)
+3일 넘게 회신 대기 중인 항목 ${waits}개. 첫 응답에만 session-start의 회신 대기 절차를 적용할 것."
+fi
+
 summary_nudges() {
   [ "${AI_SESSION_KIT_SKIP_SUMMARY_NUDGE:-0}" != 1 ] || return 0
   . "${BASH_SOURCE[0]%/*}/../scripts/auto_summary.sh"

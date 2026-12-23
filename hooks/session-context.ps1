@@ -230,6 +230,47 @@ function Get-TodoDeadlineSummary {
     }
 }
 
+function Get-StaleReplyCount {
+    param([string]$VaultRoot)
+    $directory = Join-Path $VaultRoot '00.memory\tasks\in-progress'
+    if (-not (Test-Path -LiteralPath $directory -PathType Container) -or
+        (Test-HasReparsePointBelowRoot -Path $directory -Root $VaultRoot)) { return 0 }
+    $cutoff = [datetime]::Today.AddDays(-3)
+    $count = 0
+    foreach ($file in (Get-ChildItem -LiteralPath $directory -File -Force -Filter '*.md')) {
+        if (Test-IsReparsePoint -Item $file) { continue }
+        $first = $true; $header = $true; $statuses = 0; $active = $false; $section = $false; $fence = ''
+        try {
+            foreach ($raw in [IO.File]::ReadLines($file.FullName)) {
+                $line = $raw.TrimEnd()
+                if ($first) { $first = $false; if ($raw -cne '---') { break }; continue }
+                if ($header) {
+                    if ($line -ceq '---') {
+                        $header = $false
+                        if ($statuses -ne 1 -or -not $active) { break }
+                    } elseif ($line -cmatch '^status:') {
+                        $statuses++; $active = $line -cmatch '^status:[ \t]*(in-progress|"in-progress"|''in-progress'')$'
+                    }
+                    continue
+                }
+                if ($line -cmatch '^ *(`{3,}|~{3,})') {
+                    $marker = $Matches[1]
+                    if (-not $fence) { $fence = $marker }
+                    elseif ($marker.StartsWith($fence) -and $line.TrimStart() -ceq $marker) { $fence = '' }
+                    continue
+                }
+                if ($fence) { continue }
+                if ($line -cmatch '^#{1,2}[ \t]+') { $section = $line -ceq '## 미완료'; continue }
+                if (-not $section -or $line -cnotmatch '^(?:- (?:\[ \] )?)?회신 대기\(([0-9]{4}-[0-9]{2}-[0-9]{2})\):[ \t]*[^ \t]') { continue }
+                $date = [datetime]::MinValue
+                if ([datetime]::TryParseExact($Matches[1], 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture,
+                    [Globalization.DateTimeStyles]::None, [ref]$date) -and $date -lt $cutoff) { $count++ }
+            }
+        } catch { continue }
+    }
+    return $count
+}
+
 function Get-TaskCount {
     param([string]$VaultRoot)
 
@@ -412,6 +453,13 @@ code·command·path·identifier·frontmatter·인용문은 원문을 보존할 �
 $lintLine
 인덱스: 10.notes/INDEX.md · 20.work/INDEX.md · 진입점: CLAUDE.md · AGENTS.md
 "@
+
+    try {
+        $waits = Get-StaleReplyCount -VaultRoot $vaultRoot
+        if ($waits -gt 0) {
+            $context += "`n`n## 오래된 회신 대기 (vault 전체)`n3일 넘게 회신 대기 중인 항목 ${waits}개. 첫 응답에만 session-start의 회신 대기 절차를 적용할 것."
+        }
+    } catch { Write-Verbose 'Reply wait summary unavailable.' }
 
     try {
         $deadlines = Get-TodoDeadlineSummary -VaultRoot $vaultRoot
