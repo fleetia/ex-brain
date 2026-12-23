@@ -65,7 +65,7 @@ dirty working tree처럼 현재 checkout에만 변경이 남아 있다면 새 �
 
 ### 2. 태스크 파일 생성 또는 갱신
 
-0. 이사 준비, 여행 계획, 세금 자료 정리 같은 생활 일과, 보고서·제안서·메일·회의 준비처럼 code repository가 없는 회사 업무(업무 일)는 `project`, `source-revision`, `working-copy-state`, `## 작업 사본`을 쓰지 않는다. 같은 일인지는 파일명, `title`, `tags`로 찾는다. 업무 일은 `tags`에 `work`를 넣고, `## 미완료`에 회신을 기다리는 일은 `회신 대기:`, 사용자나 다른 사람이 정해야 할 것은 `결정 필요:`로 시작해 적는다. 다룬 업무 파일은 위치를 남기되 vault 밖 파일 내용을 복사하지 않는다.
+0. 이사 준비, 여행 계획, 세금 자료 정리 같은 생활 일과, 보고서·제안서·메일·회의 준비처럼 code repository가 없는 회사 업무(업무 일)는 `project`, `source-revision`, `working-copy-state`, `## 작업 사본`을 쓰지 않는다. 같은 일인지는 파일명, `title`, `tags`로 찾는다. 업무 일은 `tags`에 `work`를 넣고, `## 미완료`에 새로 회신을 기다리는 일은 `- 회신 대기(YYYY-MM-DD): 내용` (날짜는 기다리기 시작한 현지 날짜, 이번 대화에서 보냈으면 오늘), 사용자나 다른 사람이 정해야 할 것은 `결정 필요:`로 시작해 적는다. 기존 날짜는 계속 보존하고, 날짜 없는 과거 항목은 추측해서 소급하거나 고쳐 쓰지 않는다. 회신을 받으면 해당 항목을 미완료에서 제거한다. 다룬 업무 파일은 위치를 남기되 vault 밖 파일 내용을 복사하지 않는다.
 1. 개발 대상이 있는 세션이면 [project identity 규칙](../kb-routing/references/project-identity.md)을 읽고 canonical project key를 확인한다.
 2. `00.memory/tasks/{done,in-progress,todo,cancelled}/`에서 같은 project와 주제의 기존 파일을 파일명·frontmatter로 찾는다 (`ls` + grep).
 3. 있으면 그 파일을 갱신하고, 없으면 `YYMMDD_{주제-kebab-case}.md`를 새로 만든다.
