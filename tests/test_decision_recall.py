@@ -34,3 +34,30 @@ class DecisionRecallContract(unittest.TestCase):
         for rule in ("tasks/done/", "tasks/cancelled/", "명시적으로 변경", "충돌", "조회만", "기록에 없"):
             with self.subTest(rule=rule):
                 self.assertIn(rule, lookup)
+
+    def test_same_topic_new_work_exclusion_is_in_description(self):
+        description = re.search(r"^description: (.+)$", SKILL.read_text("utf-8"), re.M).group(1)
+        self.assertIn("주제당 1회", description)
+        self.assertIn("이미 검색한 주제의 연속 작업은 제외", description)
+
+    def test_recall_search_can_look_beyond_new_task_grep_budget(self):
+        principles = SKILL.read_text("utf-8").split("## 원칙", 1)[1]
+        self.assertIn("새 작업 전 검색은 grep 1~2회", principles)
+        self.assertIn("결정 조회는 같은 주제의 변경·중단 기록을 확인하는 데 필요한 만큼 추가로 검색", principles)
+
+    def test_missing_details_are_reported_only_when_requested(self):
+        skill = SKILL.read_text("utf-8")
+        lookup = skill.split("## 결정 조회", 1)[1].split("## 원칙", 1)[0]
+        self.assertIn("그 부분은 생략하되, 사용자가 해당 날짜나 이유를 물었을 때만", lookup)
+
+    def test_missing_vault_has_an_explicit_recall_exception(self):
+        skill = SKILL.read_text("utf-8")
+        step = re.search(r"^8\. (.+)$", skill, re.M).group(1)
+        self.assertIn("vault 자체가 없으면", step)
+        self.assertIn("과거 결정 질문에는 기록을 확인할 수 없다고 답한다", step)
+
+    def test_both_readmes_describe_both_roles(self):
+        for variant in ("app", "cli"):
+            with self.subTest(variant=variant):
+                readme = (ROOT / f"readmes/README-{variant}.md").read_text("utf-8")
+                self.assertIn("| `kb-lookup` | 새 작업 전 검색, 지난 결정 질문에 답하기 |", readme)

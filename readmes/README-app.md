@@ -155,7 +155,7 @@ AI가 정리를 제안하거나 "세션 종료해줘"·"정리해줘"라고 말�
 | --- | --- | --- | --- |
 | 스킬 | 기록 킷 (`ex-brain`) | `session-end` | 세션 종료 시 한 일·남은 일·과정 메모 기록 |
 | 스킬 | 기록 킷 (`ex-brain`) | `session-start` | 이전 기록을 읽고 이어서 시작 |
-| 스킬 | 기록 킷 (`ex-brain`) | `kb-lookup` | 새 작업 전에 과거 기록 먼저 검색 |
+| 스킬 | 기록 킷 (`ex-brain`) | `kb-lookup` | 새 작업 전 검색, 지난 결정 질문에 답하기 |
 | 스킬 | 기록 킷 (`ex-brain`) | `kb-routing` | 기록을 둘 폴더와 목차 관리 규칙 |
 | 스킬 | 기록 킷 (`ex-brain`) | `guided-work` | 회사 업무 초안·회의 정리·발송 승인·내 업무 프로필 |
 | 스킬 | 기록 킷 (`ex-brain`) | `weekly-summary` / `monthly-summary` | 주간·월간 요약 — 요청 시 생성 (setup 자동 요약 옵션 지원) |
