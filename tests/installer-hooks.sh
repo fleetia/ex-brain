@@ -9,7 +9,7 @@ PII_HOOK="$ROOT/hooks/check-pii.sh"
 SESSION_HOOK="$ROOT/hooks/session-context.sh"
 BASH_BIN="${AI_SESSION_KIT_TEST_BASH:-/bin/bash}"
 TEST_BASH_PATH="${BASH_BIN%/*}:$PATH"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary yearly-summary)
 STATELESS_LEGACY_SENTINEL_SKILLS=(session-start session-end kb-lookup kb-routing)
 STATELESS_LEGACY_SEVEN_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing)
 STATELESS_LEGACY_NINE_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
@@ -164,6 +164,20 @@ for name in "${SKILLS[@]}"; do
   assert_eq "$(sed -n "${state_skill_line}p" "$state_file")" "$name"
   state_skill_line=$((state_skill_line + 1))
 done
+# Model the last released v3 install (same manifest, without yearly-summary).
+sed '$d;6s/.*/14/' "$state_file" > "$case_root/pre-yearly-state"
+cp "$case_root/pre-yearly-state" "$state_file"
+for root in "$user_home/.claude/skills" "$user_home/.agents/skills"; do
+  rm -- "$root/yearly-summary"
+done
+mkdir "$user_home/.agents/skills/yearly-summary"
+printf 'user-owned\n' > "$user_home/.agents/skills/yearly-summary/note"
+expect_setup_failure "$user_home" "$vault" "$case_root/yearly-conflict.log"
+cmp "$case_root/pre-yearly-state" "$state_file"
+assert_eq "$(cat "$user_home/.agents/skills/yearly-summary/note")" 'user-owned'
+mv "$user_home/.agents/skills/yearly-summary" "$case_root/user-skill"
+run_setup "$user_home" "$vault" "$case_root/pre-yearly-upgrade.log"
+assert_eq "$(tail -n 1 "$state_file")" yearly-summary
 cp "$state_file" "$case_root/state-before-v2-uninstaller"
 if run_v2_uninstaller_fixture "$user_home"; then
   fail "v2 uninstaller가 v3 install-state를 수락했습니다"
@@ -609,11 +623,18 @@ ln -s "$user_home/.ai-session-kit/runtime/skills/session-end" "$user_home/.agent
 if command -v chflags >/dev/null 2>&1; then
   chflags uchg "$user_home/.ai-session-kit/runtime/hooks/session-context.sh"
 fi
+mkdir -p "$moved_vault/00.memory/yearly"
+printf 'keep this review\n' > "$moved_vault/00.memory/yearly/2026.md"
 AI_SESSION_KIT_USER_HOME="$user_home" "$BASH_BIN" "$UNINSTALL" >"$case_root/uninstall.log" 2>&1 ||
   fail "ownership 복구 후 uninstall 실패"
 assert_file_contains "$case_root/uninstall.log" "제거 완료. vault(지식 폴더)는 그대로 남아 있습니다."
 [ ! -e "$user_home/.ai-session-kit/install-state" ] || fail "successful uninstall이 state를 남겼습니다"
 [ ! -e "$user_home/.ai-session-kit/runtime" ] || fail "successful uninstall이 owned runtime을 남겼습니다"
+
+assert_eq "$(cat "$moved_vault/00.memory/yearly/2026.md")" "keep this review"
+for root in "$user_home/.claude/skills" "$user_home/.agents/skills"; do
+  [ ! -L "$root/yearly-summary" ] || fail "uninstall이 yearly-summary link를 남겼습니다"
+done
 
 assert_stateful_legacy_uninstall \
   "state-v1-uninstall" "ai-session-kit-state-v1" "${STATELESS_LEGACY_SENTINEL_SKILLS[@]}"

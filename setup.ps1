@@ -24,7 +24,7 @@ $SystemPowerShell = [System.IO.Path]::Combine(
   'v1.0',
   'powershell.exe'
 )
-$Skills = @(
+$PreYearlyV3Skills = @(
   'session-start',
   'session-end',
   'kb-lookup',
@@ -40,6 +40,7 @@ $Skills = @(
   'weekly-summary',
   'monthly-summary'
 )
+$Skills = $PreYearlyV3Skills + @('yearly-summary')
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Fail {
@@ -672,6 +673,7 @@ if ($UpdateCheck) { $updateEnabled = $true }
 if ($NoUpdateCheck) { $updateEnabled = $false }
 
 $oldVault = ''
+$upgradingPreYearly = $false
 $previousSessionCommand = ''
 $previousPiiCommand = ''
 $stateItem = Get-PathItem $stateFile
@@ -710,7 +712,9 @@ if ($null -ne $stateItem) {
       }
       $seenStateSkills[$stateSkillName] = $true
     }
-    if ($stateSkillCount -ne $Skills.Count) {
+    # The loop below also verifies every name in order.
+    $upgradingPreYearly = $stateSkillCount -eq $PreYearlyV3Skills.Count
+    if (-not $upgradingPreYearly -and $stateSkillCount -ne $Skills.Count) {
       Fail "기존 v3 skill manifest가 현재 설치 목록과 달라 자동 업그레이드를 중단합니다. 설치에 사용한 버전의 uninstaller로 먼저 제거하세요: $stateFile"
     }
     for ($stateSkillIndex = 0; $stateSkillIndex -lt $stateSkillCount; $stateSkillIndex += 1) {
@@ -837,6 +841,11 @@ foreach ($skillRoot in $skillRoots) {
     $item = Get-PathItem $target
     if ($null -eq $item) {
       [void]$skillSnapshots.Add([pscustomobject]@{ Path = $target; Existed = $false; Target = '' })
+      continue
+    }
+    if ($upgradingPreYearly -and $skill -eq 'yearly-summary') {
+      [Console]::Error.WriteLine("✗ 기존 yearly-summary를 보존합니다: $target")
+      $hasSkillConflict = $true
       continue
     }
     $actual = Get-JunctionTarget $target

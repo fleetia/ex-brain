@@ -39,6 +39,7 @@ skills/session-start/SKILL.md
 skills/session-start/references/tutorial.md
 skills/task-doc-writing/SKILL.md
 skills/weekly-summary/SKILL.md
+skills/yearly-summary/SKILL.md
 uninstall.ps1
 uninstall.sh
 vault-template/00.memory/tasks/cancelled/.gitkeep
