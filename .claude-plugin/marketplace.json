@@ -21,6 +21,7 @@
         "./skills/guided-work",
         "./skills/weekly-summary",
         "./skills/monthly-summary",
+        "./skills/yearly-summary",
         "./skills/humanize-ko",
         "./skills/cognitive-rhythm-writing",
         "./skills/task-doc-writing"

@@ -21,7 +21,8 @@ $skills = @(
     'cognitive-rhythm-writing',
     'task-doc-writing',
     'weekly-summary',
-    'monthly-summary'
+    'monthly-summary',
+    'yearly-summary'
 )
 
 function Assert-True {
@@ -462,6 +463,28 @@ try {
     $claudeEntry = [System.IO.File]::ReadAllText((Join-Path $vaultA 'CLAUDE.md'))
     Assert-True ($agentsEntry.Contains('이 규칙은 대화 응답에만 적용한다.')) 'AGENTS.md에 대화 응답 언어 경계가 없습니다.'
     Assert-True ($claudeEntry.Contains('가장 최근의 의미 있는 사용자 발화 언어')) 'CLAUDE.md에 대화 응답 언어 우선순위가 없습니다.'
+
+    # The previous release's v3 manifest has the same first 14 skills, but
+    # doesn't own yearly-summary. Preserve a conflicting user folder on upgrade.
+    $preYearlyLines = $stateLines[0..($stateLines.Length - 2)]
+    $preYearlyLines[5] = '14'
+    [System.IO.File]::WriteAllLines($stateFile, [string[]]$preYearlyLines, $utf8NoBom)
+    foreach ($root in @((Join-Path $userHome '.claude\skills'), (Join-Path $userHome '.agents\skills'))) {
+        [System.IO.Directory]::Delete((Join-Path $root 'yearly-summary'))
+    }
+    $foreignYearly = Join-Path $userHome '.agents\skills\yearly-summary'
+    [void][System.IO.Directory]::CreateDirectory($foreignYearly)
+    $foreignNote = Join-Path $foreignYearly 'note'
+    [System.IO.File]::WriteAllText($foreignNote, 'user-owned', $utf8NoBom)
+    $preYearlyState = [System.IO.File]::ReadAllText($stateFile)
+    $conflict = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $vaultA)
+    Assert-True ($conflict.Status -ne 0) 'pre-yearly 업그레이드가 기존 스킬을 덮어썼습니다.'
+    Assert-True ([System.IO.File]::ReadAllText($foreignNote) -ceq 'user-owned') '기존 스킬이 바뀌었습니다.'
+    Assert-True ([System.IO.File]::ReadAllText($stateFile) -ceq $preYearlyState) '충돌한 설치가 소유권 목록을 바꿨습니다.'
+    [System.IO.Directory]::Move($foreignYearly, (Join-Path $testRoot 'user-yearly-skill'))
+    $upgraded = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $vaultA)
+    Assert-True ($upgraded.Status -eq 0) ('pre-yearly 업그레이드 실패: ' + $upgraded.Stderr + $upgraded.Stdout)
+    Assert-True ([System.IO.File]::ReadAllLines($stateFile)[-1] -ceq 'yearly-summary') '새 스킬이 설치 목록에 없습니다.'
 
     $oldUninstallScript = Join-Path $testRoot 'uninstall-v2-fixture.ps1'
     $oldUninstallContent = @'
@@ -993,7 +1016,12 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
     Assert-True ([System.IO.File]::ReadAllText($claudeSettings) -ceq $claudeBeforeUninstallFailure) '실패한 uninstall이 Claude config를 바꿨습니다.'
     Assert-True ([System.IO.File]::ReadAllText($codexHooks) -ceq $codexBeforeUninstallFailure) '실패한 uninstall이 Codex config를 바꿨습니다.'
 
+    $yearlyDir = Join-Path $vaultB '00.memory/yearly'
+    [void][System.IO.Directory]::CreateDirectory($yearlyDir)
+    $yearlyNote = Join-Path $yearlyDir '2026.md'
+    [System.IO.File]::WriteAllText($yearlyNote, 'keep this review', $utf8NoBom)
     $uninstall = Invoke-ChildPowerShell -ScriptPath $uninstallScript
+    Assert-True ([System.IO.File]::ReadAllText($yearlyNote) -ceq 'keep this review') 'uninstall이 연간 요약을 변경했습니다.'
     Assert-True ($uninstall.Status -eq 0) ('uninstall.ps1 실패: ' + $uninstall.Stderr + $uninstall.Stdout)
     Assert-True (-not (Test-Path -LiteralPath $stateFile)) 'uninstall이 install-state를 남겼습니다.'
     Assert-True (-not (Test-Path -LiteralPath $runtime)) 'uninstall이 runtime을 남겼습니다.'

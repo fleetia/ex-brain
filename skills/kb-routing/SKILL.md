@@ -105,7 +105,7 @@ status: active
 
 ## 완료 판정 근거
 
-태스크의 상태를 요약하거나 `done/`·`cancelled/`로 옮길 때 session-start, session-end, weekly-summary, monthly-summary가 모두 이 규칙을 따른다.
+태스크의 상태를 요약하거나 `done/`·`cancelled/`로 옮길 때 session-start, session-end, weekly-summary, monthly-summary, yearly-summary가 모두 이 규칙을 따른다.
 
 - 파일명, 제목, 폴더, frontmatter `status`, 체크박스는 후보를 찾고 상태를 요약하는 단서일 뿐이다. 어느 것도 혼자서 완료나 미수행을 증명하지 않는다.
 - 완료를 판정하거나 기록을 옮기기 전에 본문의 최신 결정, `## 검증`의 실행 결과, 사용자의 완료·수용 발언, 연결된 후속 기록을 읽는다. 원래 세션을 볼 수 없다는 사실은 작업이 없었다는 증거가 아니다.

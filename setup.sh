@@ -41,7 +41,8 @@ RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v2"
 LEGACY_RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v1"
 SESSION_HOOK_MARKER="AI_SESSION_KIT_HOOK=session-context"
 PII_HOOK_MARKER="AI_SESSION_KIT_HOOK=check-pii"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+PRE_YEARLY_V3_SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=("${PRE_YEARLY_V3_SKILLS[@]}" yearly-summary)
 STATELESS_LEGACY_SENTINEL_SKILLS=(session-start session-end kb-lookup kb-routing)
 STATELESS_LEGACY_OPTIONAL_SKILLS=(humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 SKILL_ROOTS=("$CLAUDE_DIR/skills" "$USER_HOME/.agents/skills")
@@ -238,6 +239,7 @@ if [ "$SUMMARY_ENABLED" = 1 ]; then
 fi
 
 OLD_VAULT=""
+upgrading_pre_yearly=0
 PREVIOUS_SESSION_COMMAND=""
 PREVIOUS_PII_COMMAND=""
 if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
@@ -286,7 +288,10 @@ if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
         fi
       done
     done
-    if [ "$state_skill_count" -ne "${#SKILLS[@]}" ]; then
+    # Only the exact pre-yearly manifest may grow; the loop below checks each name in order.
+    if [ "$state_skill_count" -eq "${#PRE_YEARLY_V3_SKILLS[@]}" ]; then
+      upgrading_pre_yearly=1
+    elif [ "$state_skill_count" -ne "${#SKILLS[@]}" ]; then
       fail "기존 v3 skill manifest가 현재 설치 목록과 달라 자동 업그레이드를 중단합니다. 설치에 사용한 버전의 uninstaller로 먼저 제거하세요: $STATE_FILE"
       exit 1
     fi
@@ -503,6 +508,12 @@ preflight_skill_links() {
   for root in "${SKILL_ROOTS[@]}"; do
     for name in "${SKILLS[@]}"; do
       target="$root/$name"
+      if [ "$upgrading_pre_yearly" -eq 1 ] && [ "$name" = yearly-summary ] &&
+        { [ -e "$target" ] || [ -L "$target" ]; }; then
+        printf '✗ 기존 yearly-summary를 보존합니다: %s\n' "$target" >&2
+        has_conflict=1
+        continue
+      fi
       current_expected="$RUNTIME_DIR/skills/$name"
       old_expected=""
       if [ -n "$OLD_VAULT" ]; then

@@ -55,6 +55,7 @@ AI에게 한 번 묻고 끝낸다면 이 킷은 필요 없습니다. Claude Code
 | 스킬 | `guided-debugging` | 오작동 재현 후 데이터·제어 흐름에서 근본 원인 추적 |
 | 스킬 | `project-run-and-preview` | 프로젝트 고유 명령으로 로컬 실행 및 접근·종료 확인 |
 | 스킬 | `change-verification` | 변경 위험에 맞는 근거 수집 후 확인·미확인·전달 구분 |
+| 스킬 | `yearly-summary` | “연간 요약”으로 한 해의 성과·결정·중단·이월을 `00.memory/yearly/YYYY.md`에 저장합니다. 1월의 기본값은 지난해이며, 자동 실행하지 않습니다. |
 | 스킬 | `weekly-summary` / `monthly-summary` | 주간·월간 요약 생성(요청 시 또는 `--auto-summary` 자동 실행) |
 | 훅 | `session-context.sh` / `.ps1` | 세션 시작 시 파일명 없이 진행 중 작업·최근 문서 개수와 vault 상태 주입 |
 | 훅 | `check-pii.sh` / `.ps1` | 쓰기 전 비밀값·DB 접속 주소·주민등록번호·카드번호 차단, 이메일·전화번호·IP 주소 경고 |
