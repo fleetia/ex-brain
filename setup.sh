@@ -289,23 +289,23 @@ if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
         fi
       done
     done
-    expected=("${SKILLS[@]}")
+    expected_skills=("${SKILLS[@]}")
     if [ "$state_skill_count" -eq "${#PRE_QUICK_V3_SKILLS[@]}" ]; then
-      expected=("${PRE_QUICK_V3_SKILLS[@]}")
+      expected_skills=("${PRE_QUICK_V3_SKILLS[@]}")
       adding_quick=1
     elif [ "$state_skill_count" -eq 15 ] && [ "${state_lines[20]}" = yearly-summary ]; then
-      expected=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary)
+      expected_skills=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary)
       carry_yearly=1
       adding_quick=1
     elif [ "$state_skill_count" -eq 16 ]; then
-      expected=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary quick-todo)
+      expected_skills=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary quick-todo)
       carry_yearly=1
     fi
-    if [ "$state_skill_count" -ne "${#expected[@]}" ]; then
+    if [ "$state_skill_count" -ne "${#expected_skills[@]}" ]; then
       fail "지원하지 않는 v3 skill manifest: $STATE_FILE"; exit 1
     fi
     for ((state_skill_index = 0; state_skill_index < state_skill_count; state_skill_index += 1)); do
-      if [ "${state_lines[$((state_skill_index + 6))]}" != "${expected[$state_skill_index]}" ]; then
+      if [ "${state_lines[$((state_skill_index + 6))]}" != "${expected_skills[$state_skill_index]}" ]; then
         fail "지원하지 않는 v3 skill manifest: $STATE_FILE"; exit 1
       fi
     done
