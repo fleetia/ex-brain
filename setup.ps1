@@ -38,7 +38,8 @@ $Skills = @(
   'cognitive-rhythm-writing',
   'task-doc-writing',
   'weekly-summary',
-  'monthly-summary'
+  'monthly-summary',
+  'quick-todo'
 )
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 

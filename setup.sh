@@ -41,7 +41,7 @@ RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v2"
 LEGACY_RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v1"
 SESSION_HOOK_MARKER="AI_SESSION_KIT_HOOK=session-context"
 PII_HOOK_MARKER="AI_SESSION_KIT_HOOK=check-pii"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary quick-todo)
 STATELESS_LEGACY_SENTINEL_SKILLS=(session-start session-end kb-lookup kb-routing)
 STATELESS_LEGACY_OPTIONAL_SKILLS=(humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 SKILL_ROOTS=("$CLAUDE_DIR/skills" "$USER_HOME/.agents/skills")

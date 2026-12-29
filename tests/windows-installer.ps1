@@ -21,7 +21,8 @@ $skills = @(
     'cognitive-rhythm-writing',
     'task-doc-writing',
     'weekly-summary',
-    'monthly-summary'
+    'monthly-summary',
+  'quick-todo'
 )
 
 function Assert-True {

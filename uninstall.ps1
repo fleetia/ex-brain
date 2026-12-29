@@ -11,6 +11,7 @@ $StateSkillsMarker = 'ai-session-kit-owned-skills-v1'
 $RuntimeMarker = '.ai-session-kit-runtime'
 $RuntimeMarkerContent = 'ai-session-kit-runtime-v2'
 $LegacyRuntimeMarkerContent = 'ai-session-kit-runtime-v1'
+# Current installs remove quick-todo from recorded ownership; historical lists stay frozen.
 $LegacyStateSkills = @(
   'session-start',
   'session-end',
