@@ -1027,6 +1027,44 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
     )
     Assert-StatefulLegacyUninstall -Label 'State v2 uninstall' -StateMarker 'ai-session-kit-state-v2' -OwnedSkills $legacyV2Skills
 
+    foreach ($count in @(14, 15)) {
+        $fixture = Join-Path $testRoot "Quick Upgrade $count"
+        $env:AI_SESSION_KIT_USER_HOME = Join-Path $fixture 'home'
+        $fixtureVault = Join-Path $fixture 'vault'
+        $initial = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $fixtureVault)
+        Assert-True ($initial.Status -eq 0) ('quick fixture setup failed: ' + $initial.Stderr)
+        $fixtureState = Join-Path $env:AI_SESSION_KIT_USER_HOME '.ai-session-kit\install-state'
+        $runtime = Join-Path $env:AI_SESSION_KIT_USER_HOME '.ai-session-kit\runtime'
+        $manifest = @([System.IO.File]::ReadAllLines($fixtureState)[0..4]) + @([string]$count) + @($skills[0..13])
+        if ($count -eq 15) {
+            $manifest += 'yearly-summary'
+            $yearly = Join-Path $runtime 'skills\yearly-summary'
+            [void][System.IO.Directory]::CreateDirectory($yearly)
+            [System.IO.File]::WriteAllText((Join-Path $yearly 'SKILL.md'), 'existing yearly summary', $utf8NoBom)
+        }
+        [System.IO.File]::WriteAllLines($fixtureState, [string[]]$manifest, $utf8NoBom)
+        $before = [System.IO.File]::ReadAllText($fixtureState)
+        $custom = Join-Path $env:AI_SESSION_KIT_USER_HOME '.claude\skills\quick-todo'
+        foreach ($root in @('.claude', '.agents')) {
+            cmd.exe /d /c ('rmdir "' + (Join-Path $env:AI_SESSION_KIT_USER_HOME "$root\skills\quick-todo") + '"')
+            Assert-True ($LASTEXITCODE -eq 0) 'cannot remove fixture junction'
+        }
+        [void][System.IO.Directory]::CreateDirectory($custom)
+        [System.IO.File]::WriteAllText((Join-Path $custom 'SKILL.md'), 'custom', $utf8NoBom)
+        $conflict = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $fixtureVault)
+        Assert-True ($conflict.Status -ne 0) 'custom quick-todo must prevent upgrade'
+        Assert-True ([System.IO.File]::ReadAllText($fixtureState) -ceq $before) 'custom skill conflict changed state'
+        Assert-True ([System.IO.File]::ReadAllText((Join-Path $custom 'SKILL.md')) -ceq 'custom') 'custom quick-todo was overwritten'
+        Move-Item -LiteralPath $custom -Destination (Join-Path $fixture 'custom')
+        $upgrade = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $fixtureVault)
+        Assert-True ($upgrade.Status -eq 0) ('quick upgrade failed: ' + $upgrade.Stderr)
+        $after = [System.IO.File]::ReadAllLines($fixtureState)
+        Assert-True (([int]$after[5] -eq $count + 1) -and ($after[-1] -ceq 'quick-todo')) 'new manifest is wrong'
+        if ($count -eq 15) {
+            Assert-True ([System.IO.File]::ReadAllText((Join-Path $yearly 'SKILL.md')) -ceq 'existing yearly summary') 'yearly-summary was not preserved'
+        }
+    }
+
     $manifestDriftHome = Join-Path $testRoot 'Manifest Drift Home'
     $manifestDriftVault = Join-Path $testRoot 'Manifest Drift Vault'
     $manifestDriftStateDirectory = Join-Path $manifestDriftHome '.ai-session-kit'
@@ -1063,7 +1101,7 @@ if ($marker -ne 'ai-session-kit-state-v1' -and $marker -ne 'ai-session-kit-state
     $env:AI_SESSION_KIT_USER_HOME = $manifestDriftHome
     $manifestDriftInstall = Invoke-ChildPowerShell -ScriptPath $setupScript -Arguments @('-VaultPath', $manifestDriftVault)
     Assert-True ($manifestDriftInstall.Status -ne 0) '현재 목록과 다른 v3 manifest에서 setup이 성공했습니다.'
-    Assert-True (($manifestDriftInstall.Stderr + $manifestDriftInstall.Stdout).Contains('기존 v3 skill manifest가 현재 설치 목록과 달라')) 'manifest drift 중단 이유가 없습니다.'
+    Assert-True (($manifestDriftInstall.Stderr + $manifestDriftInstall.Stdout).Contains('지원하지 않는 v3 skill manifest')) 'manifest drift 중단 이유가 없습니다.'
     Assert-True ([System.IO.File]::ReadAllText($manifestDriftState) -ceq $manifestDriftStateBefore) 'manifest drift setup이 install-state를 변경했습니다.'
     Assert-JunctionTarget -Path $retiredSkillJunction -ExpectedTarget $retiredSkillTarget
     Assert-True (Test-Path -LiteralPath $manifestDriftRuntime -PathType Container) 'manifest drift setup이 runtime을 변경했습니다.'
