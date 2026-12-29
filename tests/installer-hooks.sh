@@ -9,7 +9,7 @@ PII_HOOK="$ROOT/hooks/check-pii.sh"
 SESSION_HOOK="$ROOT/hooks/session-context.sh"
 BASH_BIN="${AI_SESSION_KIT_TEST_BASH:-/bin/bash}"
 TEST_BASH_PATH="${BASH_BIN%/*}:$PATH"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary quick-todo)
 STATELESS_LEGACY_SENTINEL_SKILLS=(session-start session-end kb-lookup kb-routing)
 STATELESS_LEGACY_SEVEN_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing)
 STATELESS_LEGACY_NINE_SKILLS=(session-start session-end kb-lookup kb-routing humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
@@ -389,6 +389,37 @@ printf 'conflict\n' > "$broken_vault/10.notes"
 expect_setup_failure "$broken_home" "$broken_vault" "$broken_root/setup.log"
 [ ! -e "$broken_home/.ai-session-kit/install-state" ] || fail "broken vault 설치가 state를 남겼습니다"
 
+for old_count in 14 15; do
+  fixture="$TEST_ROOT/quick-upgrade-$old_count"
+  home="$fixture/home"
+  vault_path="$fixture/vault"
+  run_setup "$home" "$vault_path" "$fixture.log"
+  state="$home/.ai-session-kit/install-state"
+  runtime="$home/.ai-session-kit/runtime"
+  old_names=("${SKILLS[@]:0:14}")
+  if [ "$old_count" -eq 15 ]; then
+    old_names+=(yearly-summary)
+    mkdir -p "$runtime/skills/yearly-summary"
+    printf 'existing yearly summary\n' > "$runtime/skills/yearly-summary/SKILL.md"
+  fi
+  { head -n 5 "$state"; printf '%s\n' "$old_count" "${old_names[@]}"; } > "$fixture/old-state"
+  cp "$fixture/old-state" "$state"
+  rm "$home/.claude/skills/quick-todo" "$home/.agents/skills/quick-todo"
+  mkdir "$home/.claude/skills/quick-todo"
+  printf 'custom\n' > "$home/.claude/skills/quick-todo/SKILL.md"
+  expect_setup_failure "$home" "$vault_path" "$fixture/conflict.log"
+  cmp "$fixture/old-state" "$state"
+  assert_file_contains "$home/.claude/skills/quick-todo/SKILL.md" custom
+  mv "$home/.claude/skills/quick-todo" "$fixture/custom"
+  run_setup "$home" "$vault_path" "$fixture/upgrade.log"
+  assert_eq "$(sed -n '6p' "$state")" "$((old_count + 1))"
+  assert_eq "$(tail -n 1 "$state")" quick-todo
+  if [ "$old_count" -eq 15 ]; then
+    assert_file_contains "$runtime/skills/yearly-summary/SKILL.md" 'existing yearly summary'
+    assert_eq "$(readlink "$home/.agents/skills/yearly-summary")" "$runtime/skills/yearly-summary"
+  fi
+done
+
 manifest_drift_root="$TEST_ROOT/manifest-drift"
 manifest_drift_home="$manifest_drift_root/user-home"
 manifest_drift_vault="$manifest_drift_root/vault"
@@ -406,7 +437,7 @@ ln -s "$manifest_drift_runtime/skills/retired-skill" "$manifest_drift_home/.clau
 ln -s "$manifest_drift_foreign" "$manifest_drift_home/.agents/skills/guided-debugging"
 cp "$manifest_drift_state" "$manifest_drift_root/state-before-setup"
 expect_setup_failure "$manifest_drift_home" "$manifest_drift_vault" "$manifest_drift_root/setup.log"
-assert_file_contains "$manifest_drift_root/setup.log" "기존 v3 skill manifest가 현재 설치 목록과 달라"
+assert_file_contains "$manifest_drift_root/setup.log" "지원하지 않는 v3 skill manifest"
 cmp "$manifest_drift_root/state-before-setup" "$manifest_drift_state" >/dev/null ||
   fail "manifest drift setup이 기존 ownership state를 변경했습니다"
 assert_eq "$(readlink "$manifest_drift_home/.claude/skills/retired-skill")" "$manifest_drift_runtime/skills/retired-skill"

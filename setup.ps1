@@ -24,7 +24,7 @@ $SystemPowerShell = [System.IO.Path]::Combine(
   'v1.0',
   'powershell.exe'
 )
-$Skills = @(
+$PreQuickV3Skills = @(
   'session-start',
   'session-end',
   'kb-lookup',
@@ -40,6 +40,9 @@ $Skills = @(
   'weekly-summary',
   'monthly-summary'
 )
+$Skills = $PreQuickV3Skills + @('quick-todo')
+$addingQuick = $false
+$carryYearly = $false
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 function Fail {
@@ -710,13 +713,38 @@ if ($null -ne $stateItem) {
       }
       $seenStateSkills[$stateSkillName] = $true
     }
-    if ($stateSkillCount -ne $Skills.Count) {
-      Fail "기존 v3 skill manifest가 현재 설치 목록과 달라 자동 업그레이드를 중단합니다. 설치에 사용한 버전의 uninstaller로 먼저 제거하세요: $stateFile"
+    $expected = $Skills
+    if ($stateSkillCount -eq $PreQuickV3Skills.Count) {
+      $expected = $PreQuickV3Skills
+      $addingQuick = $true
+    } elseif ($stateSkillCount -eq 15 -and $stateLines[20] -ceq 'yearly-summary') {
+      $expected = $PreQuickV3Skills + @('yearly-summary')
+      $addingQuick = $true
+      $carryYearly = $true
+    } elseif ($stateSkillCount -eq 16) {
+      $expected = $PreQuickV3Skills + @('yearly-summary', 'quick-todo')
+      $carryYearly = $true
+    }
+    if ($stateSkillCount -ne $expected.Count) {
+      Fail "지원하지 않는 v3 skill manifest: $stateFile"
     }
     for ($stateSkillIndex = 0; $stateSkillIndex -lt $stateSkillCount; $stateSkillIndex += 1) {
-      if (-not [string]::Equals($stateLines[$stateSkillIndex + 6], $Skills[$stateSkillIndex], [System.StringComparison]::Ordinal)) {
-        Fail "기존 v3 skill manifest가 현재 설치 목록과 달라 자동 업그레이드를 중단합니다. 설치에 사용한 버전의 uninstaller로 먼저 제거하세요: $stateFile"
+      if ($stateLines[$stateSkillIndex + 6] -cne $expected[$stateSkillIndex]) {
+        Fail "지원하지 않는 v3 skill manifest: $stateFile"
       }
+    }
+    if ($carryYearly) {
+      $oldSkills = Join-Path $runtimeDirectory 'skills'
+      $yearly = Join-Path $oldSkills 'yearly-summary'
+      $yearlyFile = Join-Path $yearly 'SKILL.md'
+      foreach ($path in @($oldSkills, $yearly, $yearlyFile)) {
+        $item = Get-PathItem $path
+        if ($null -eq $item -or (Test-ReparsePoint $item)) {
+          Fail "기존 yearly-summary를 안전하게 보존할 수 없습니다: $path"
+        }
+      }
+      if (-not [System.IO.File]::Exists($yearlyFile)) { Fail "기존 yearly-summary가 없습니다: $yearlyFile" }
+      $Skills = $PreQuickV3Skills + @('yearly-summary', 'quick-todo')
     }
   }
 }
@@ -734,6 +762,7 @@ foreach ($requiredSource in $requiredSources) {
   }
 }
 foreach ($skill in $Skills) {
+  if ($skill -eq 'yearly-summary' -and $carryYearly) { continue }
   $skillSource = Join-Path (Join-Path $kit 'skills') $skill
   if (-not [System.IO.Directory]::Exists($skillSource)) {
     Fail "설치할 skill이 누락되었습니다: $skillSource"
@@ -839,6 +868,11 @@ foreach ($skillRoot in $skillRoots) {
       [void]$skillSnapshots.Add([pscustomobject]@{ Path = $target; Existed = $false; Target = '' })
       continue
     }
+    if ($addingQuick -and $skill -eq 'quick-todo') {
+      [Console]::Error.WriteLine("✗ 기존 quick-todo를 보존합니다: $target")
+      $hasSkillConflict = $true
+      continue
+    }
     $actual = Get-JunctionTarget $target
     if ($null -eq $actual -or (-not (Test-PathsEqual $actual $expected) -and ([string]::IsNullOrEmpty($legacyExpected) -or -not (Test-PathsEqual $actual $legacyExpected)))) {
       [Console]::Error.WriteLine("✗ 기존 파일/폴더 또는 unrelated link를 보존합니다: $target")
@@ -899,6 +933,11 @@ try {
   foreach ($skill in $Skills) {
     $source = Join-Path (Join-Path $kit 'skills') $skill
     $destination = Join-Path (Join-Path $stage 'skills') $skill
+    if ($skill -eq 'yearly-summary' -and $carryYearly) {
+      [void][System.IO.Directory]::CreateDirectory($destination)
+      Copy-Item -LiteralPath $yearlyFile -Destination (Join-Path $destination 'SKILL.md')
+      continue
+    }
     Copy-DirectoryContents $source $destination
     $skillFile = Join-Path $destination 'SKILL.md'
     $skillContent = [System.IO.File]::ReadAllText($skillFile)

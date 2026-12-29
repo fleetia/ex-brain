@@ -41,7 +41,10 @@ RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v2"
 LEGACY_RUNTIME_MARKER_CONTENT="ai-session-kit-runtime-v1"
 SESSION_HOOK_MARKER="AI_SESSION_KIT_HOOK=session-context"
 PII_HOOK_MARKER="AI_SESSION_KIT_HOOK=check-pii"
-SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+PRE_QUICK_V3_SKILLS=(session-start session-end kb-lookup kb-routing guided-work guided-development guided-debugging project-run-and-preview change-verification humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
+SKILLS=("${PRE_QUICK_V3_SKILLS[@]}" quick-todo)
+carry_yearly=0
+adding_quick=0
 STATELESS_LEGACY_SENTINEL_SKILLS=(session-start session-end kb-lookup kb-routing)
 STATELESS_LEGACY_OPTIONAL_SKILLS=(humanize-ko cognitive-rhythm-writing task-doc-writing weekly-summary monthly-summary)
 SKILL_ROOTS=("$CLAUDE_DIR/skills" "$USER_HOME/.agents/skills")
@@ -286,16 +289,34 @@ if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
         fi
       done
     done
-    if [ "$state_skill_count" -ne "${#SKILLS[@]}" ]; then
-      fail "기존 v3 skill manifest가 현재 설치 목록과 달라 자동 업그레이드를 중단합니다. 설치에 사용한 버전의 uninstaller로 먼저 제거하세요: $STATE_FILE"
-      exit 1
+    expected_skills=("${SKILLS[@]}")
+    if [ "$state_skill_count" -eq "${#PRE_QUICK_V3_SKILLS[@]}" ]; then
+      expected_skills=("${PRE_QUICK_V3_SKILLS[@]}")
+      adding_quick=1
+    elif [ "$state_skill_count" -eq 15 ] && [ "${state_lines[20]}" = yearly-summary ]; then
+      expected_skills=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary)
+      carry_yearly=1
+      adding_quick=1
+    elif [ "$state_skill_count" -eq 16 ]; then
+      expected_skills=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary quick-todo)
+      carry_yearly=1
+    fi
+    if [ "$state_skill_count" -ne "${#expected_skills[@]}" ]; then
+      fail "지원하지 않는 v3 skill manifest: $STATE_FILE"; exit 1
     fi
     for ((state_skill_index = 0; state_skill_index < state_skill_count; state_skill_index += 1)); do
-      if [ "${state_lines[$((state_skill_index + 6))]}" != "${SKILLS[$state_skill_index]}" ]; then
-        fail "기존 v3 skill manifest가 현재 설치 목록과 달라 자동 업그레이드를 중단합니다. 설치에 사용한 버전의 uninstaller로 먼저 제거하세요: $STATE_FILE"
-        exit 1
+      if [ "${state_lines[$((state_skill_index + 6))]}" != "${expected_skills[$state_skill_index]}" ]; then
+        fail "지원하지 않는 v3 skill manifest: $STATE_FILE"; exit 1
       fi
     done
+    if [ "$carry_yearly" -eq 1 ]; then
+      yearly="$RUNTIME_DIR/skills/yearly-summary"
+      if [ -L "$RUNTIME_DIR/skills" ] || [ -L "$yearly" ] ||
+         [ ! -f "$yearly/SKILL.md" ] || [ -L "$yearly/SKILL.md" ]; then
+        fail "기존 yearly-summary를 안전하게 보존할 수 없습니다: $yearly"; exit 1
+      fi
+      SKILLS=("${PRE_QUICK_V3_SKILLS[@]}" yearly-summary quick-todo)
+    fi
   fi
   case "$OLD_VAULT" in
     /*) ;;
@@ -503,6 +524,12 @@ preflight_skill_links() {
   for root in "${SKILL_ROOTS[@]}"; do
     for name in "${SKILLS[@]}"; do
       target="$root/$name"
+      if [ "$adding_quick" -eq 1 ] && [ "$name" = quick-todo ] &&
+         { [ -e "$target" ] || [ -L "$target" ]; }; then
+        printf '✗ 기존 quick-todo를 보존합니다: %s\n' "$target" >&2
+        has_conflict=1
+        continue
+      fi
       current_expected="$RUNTIME_DIR/skills/$name"
       old_expected=""
       if [ -n "$OLD_VAULT" ]; then
@@ -583,6 +610,10 @@ lint_command="AI_SESSION_KIT_STATE_DIR=$(shell_quote "$STATE_DIR") python3 $(she
 escaped_lint_command="$(printf '%s' "$lint_command" | sed 's/[\\&|]/\\&/g')"
 for name in "${SKILLS[@]}"; do
   mkdir -p "$stage/skills/$name"
+  if [ "$name" = yearly-summary ] && [ "$carry_yearly" -eq 1 ]; then
+    cp -p "$yearly/SKILL.md" "$stage/skills/$name/SKILL.md"
+    continue
+  fi
   cp -R "$KIT/skills/$name/." "$stage/skills/$name/"
   rewrite_tmp="$(mktemp "$stage/.rewrite.XXXXXX")"
   sed \

@@ -34,6 +34,7 @@ skills/kb-routing/SKILL.md
 skills/kb-routing/references/project-identity.md
 skills/monthly-summary/SKILL.md
 skills/project-run-and-preview/SKILL.md
+skills/quick-todo/SKILL.md
 skills/session-end/SKILL.md
 skills/session-start/SKILL.md
 skills/session-start/references/tutorial.md
